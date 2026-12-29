@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { Toaster } from "~/components/ui/sonner";
 
 import { trpc } from "~/trpc/client";
+import { retryWorkspaceQuery } from "~/lib/auth-session";
 import { createTRPCHttpBatchClientClient } from "~/trpc/create-client";
 
 export const GlobalProviders: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -14,7 +15,9 @@ export const GlobalProviders: React.FC<{ children: React.ReactNode }> = ({ child
   const [queryClient] = useState(
     () =>
       new QueryClient({
-        defaultOptions: { queries: { refetchOnMount: true, staleTime: Infinity } },
+        defaultOptions: {
+          queries: { refetchOnMount: true, staleTime: Infinity, retry: retryWorkspaceQuery },
+        },
       }),
   );
   const [trpcClient] = useState(() =>

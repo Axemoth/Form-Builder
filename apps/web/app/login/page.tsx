@@ -49,6 +49,10 @@ export default function LoginPage() {
   const [mode, setMode] = useState<AuthMode>("signin");
   const [error, setError] = useState("");
   const [redirecting, setRedirecting] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  useEffect(() => {
+    setSessionExpired(new URLSearchParams(window.location.search).get("session") === "expired");
+  }, []);
   const providerQuery = trpc.auth.getSupportedAuthenticationProviders.useQuery(undefined, {
     refetchOnWindowFocus: false,
     retry: false,
@@ -158,7 +162,9 @@ export default function LoginPage() {
           <h1 id="auth-heading">{mode === "signin" ? "Welcome back." : "Create your account."}</h1>
           <p>
             {mode === "signin"
-              ? "Sign in to continue to your workspace."
+              ? sessionExpired
+                ? "Your session ended. Sign in again to return to your workspace."
+                : "Sign in to continue to your workspace."
               : "Create an account to start building forms."}
           </p>
           <Tabs

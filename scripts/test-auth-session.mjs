@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { QueryClient } from "../apps/web/node_modules/@tanstack/react-query/build/modern/index.js";
-import { replaceAuthSession } from "../apps/web/lib/auth-session.ts";
+import { replaceAuthSession, clearRejectedSession, retryWorkspaceQuery } from "../apps/web/lib/auth-session.ts";
+import { workspacePath } from "../apps/web/lib/workspace-return.ts";
 
 function storage() {
   const entries = new Map();
@@ -11,6 +12,29 @@ function storage() {
     removeItem: (key) => entries.delete(key),
   };
 }
+
+test("one expired request clears only its own session and never retries authorization failures", () => {
+  const store = storage();
+  store.setItem("axeform_auth_token", "current");
+  store.setItem("axeform_user_name", "Current user");
+  assert.equal(clearRejectedSession(store, "old"), false);
+  assert.equal(store.getItem("axeform_auth_token"), "current");
+  assert.equal(clearRejectedSession(store, "current"), true);
+  assert.equal(clearRejectedSession(store, "current"), false);
+  assert.equal(store.getItem("axeform_user_name"), null);
+  assert.equal(retryWorkspaceQuery(0, { data: { code: "UNAUTHORIZED" } }), false);
+  assert.equal(retryWorkspaceQuery(0, { data: { httpStatus: 401 } }), false);
+  assert.equal(retryWorkspaceQuery(0, { data: { httpStatus: 503 } }), true);
+  assert.equal(retryWorkspaceQuery(2, new Error("network")), false);
+});
+
+test("sign-in may resume a local form editor but never leave the dashboard", () => {
+  const editor = "/dashboard/forms/abc-123/edit?tab=design#preview";
+  assert.equal(workspacePath(editor), editor);
+  for (const path of ["//example.com", "/dashboard/../login", "/dashboard-other", "/dashboard/%2e%2e/"]) {
+    assert.equal(workspacePath(path), null);
+  }
+});
 
 test("switching accounts clears cached private data and cancels in-flight queries", async () => {
   const client = new QueryClient({

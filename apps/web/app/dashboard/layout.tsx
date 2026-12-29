@@ -8,11 +8,17 @@ import { Navbar } from "~/components/layout/navbar";
 import { CreateFormDialog } from "~/components/dashboard/create-form-dialog";
 import { LoadingState } from "~/components/layout/loading-state";
 import { rememberWorkspaceReturn } from "~/lib/workspace-return";
+import { trpc } from "~/trpc/client";
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const router = useRouter();
+  const session = trpc.auth.me.useQuery(undefined, {
+    enabled: !isCheckingAuth,
+    retry: false,
+    staleTime: 60_000,
+  });
 
   useEffect(() => {
     if (!localStorage.getItem("axeform_auth_token")) {
@@ -23,7 +29,24 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     }
   }, [router]);
 
-  if (isCheckingAuth) return <LoadingState label="Opening your workspace…" fullPage />;
+  if (
+    !isCheckingAuth &&
+    session.isError &&
+    !session.data &&
+    session.error.data?.code !== "UNAUTHORIZED"
+  ) {
+    return (
+      <main className="professional-ui console-loading console-loading-page" role="alert">
+        <p>We couldn’t check your session. Check your connection and try again.</p>
+        <button className="underline" onClick={() => void session.refetch()}>
+          Try again
+        </button>
+      </main>
+    );
+  }
+
+  if (isCheckingAuth || !session.data)
+    return <LoadingState label="Opening your workspace…" fullPage />;
 
   return (
     <SidebarProvider

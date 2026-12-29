@@ -8,6 +8,20 @@ const AUTH_KEYS = [
   "axeform_user_role",
 ] as const;
 
+/** An old request can finish after the user has signed in again in another tab. */
+export function clearRejectedSession(storage: Storage, token: string) {
+  if (!token || storage.getItem(AUTH_KEYS[0]) !== token) return false;
+  for (const key of AUTH_KEYS) storage.removeItem(key);
+  return true;
+}
+
+export function retryWorkspaceQuery(failures: number, error: unknown) {
+  const data = (error as { data?: { code?: string; httpStatus?: number } } | null)?.data;
+  if (data?.code === "UNAUTHORIZED" || data?.code === "FORBIDDEN") return false;
+  if (data?.httpStatus && data.httpStatus >= 400 && data.httpStatus < 500) return false;
+  return failures < 2;
+}
+
 export type AuthSession = {
   token: string;
   user: { name: string; email: string; avatar: string | null; role: string };

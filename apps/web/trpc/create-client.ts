@@ -1,5 +1,7 @@
 import { httpLink, httpBatchStreamLink } from "@repo/trpc/client";
 import { env } from "~/env.js";
+import { clearRejectedSession } from "~/lib/auth-session";
+import { rememberWorkspaceReturn } from "~/lib/workspace-return";
 
 function getBaseUrl() {
   if (typeof window !== "undefined") return "";
@@ -19,17 +21,26 @@ export const createTRPCHttpBatchClientClient = (opts?: CreateTRPCHttpBatchClient
     url: `${getBaseUrl()}/trpc`,
     async fetch(url, options) {
       const headers = new Headers(options?.headers);
-      if (typeof window !== "undefined") {
-        const token = localStorage.getItem("axeform_auth_token");
-        if (token) {
-          headers.set("Authorization", `Bearer ${token}`);
-        }
-      }
+      const token = typeof window !== "undefined" && localStorage.getItem("axeform_auth_token");
+      if (token) headers.set("Authorization", `Bearer ${token}`);
       const response = await fetch(url, {
         ...options,
         headers,
         credentials: "include",
       });
+      // A public form password failure is unrelated to the creator's session.
+      if (
+        response.status === 401 &&
+        token &&
+        /^\/dashboard(?:\/|$)/.test(window.location.pathname) &&
+        !/\/(?:form\.(?:getFormBySlug|submitFormResponse|verifyFormPassword)|ai\.interviewTurn)(?:\?|$)/.test(
+          String(url),
+        ) &&
+        clearRejectedSession(localStorage, token)
+      ) {
+        rememberWorkspaceReturn();
+        window.location.replace("/login?session=expired");
+      }
       // A proxy failure can return plain text or HTML instead of a tRPC error.
       if (!response.ok && !response.headers.get("content-type")?.includes("json")) {
         throw new Error(
