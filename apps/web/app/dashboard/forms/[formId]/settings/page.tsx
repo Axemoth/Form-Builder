@@ -1,14 +1,19 @@
 "use client";
 
+import { LoadingState } from "~/components/layout/loading-state";
+
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { trpc } from "~/trpc/client";
 import { FormWorkspaceHeader } from "~/components/layout/form-workspace-header";
 import {
   Compass,
+  ExternalLink,
   Loader2,
   Lock,
   Mail,
+  MessageSquare,
   Shield,
   Clock,
   QrCode,
@@ -52,6 +57,7 @@ export default function FormSettingsPage() {
   const [redirectUrl, setRedirectUrl] = useState("");
   const [themeName, setThemeName] = useState("wano");
   const [isMultiPage, setIsMultiPage] = useState(false);
+  const [interviewEnabled, setInterviewEnabled] = useState(false);
 
   // States for Access controls (Haki security)
   const [requireEmail, setRequireEmail] = useState(false);
@@ -100,10 +106,11 @@ export default function FormSettingsPage() {
       setRedirectUrl(form.redirectUrl || "");
       setThemeName(form.themeName || "wano");
       setIsMultiPage(form.isMultiPage);
+      setInterviewEnabled(Boolean(form.interviewEnabled));
 
       setRequireEmail(form.requireEmail);
       setAllowMultiple(form.allowMultipleResponses);
-      setIsPasswordEnabled(!!form.passwordHash);
+      setIsPasswordEnabled(form.hasPassword);
       setPassword("");
 
       // Expiry fields
@@ -137,20 +144,57 @@ export default function FormSettingsPage() {
   // Mutations
   const updateFormMutation = trpc.form.updateForm.useMutation();
   const saveNotifSettingsMutation = trpc.form.saveEmailNotificationSettings.useMutation();
+  const updateInterviewModeMutation = trpc.ai.updateInterviewMode.useMutation();
+
+  const handleToggleInterviewMode = async (enabled: boolean) => {
+    setInterviewEnabled(enabled);
+    try {
+      const updated = await updateInterviewModeMutation.mutateAsync({ formId, enabled });
+      setInterviewEnabled(updated.interviewEnabled);
+      toast.success(
+        updated.interviewEnabled
+          ? "AI interview enabled."
+          : "AI interview turned off.",
+      );
+      refetch();
+    } catch (err: any) {
+      setInterviewEnabled(!enabled);
+      toast.error(err.message || "Unable to update AI interview.");
+    }
+  };
 
   const handleSaveSettings = async () => {
+    if (!title.trim()) {
+      toast.error("Enter a form title.");
+      return;
+    }
+    if (isPasswordEnabled && !form?.hasPassword && !password) {
+      toast.error("Enter a password to enable form protection.");
+      return;
+    }
+    if (
+      isResponseLimitEnabled &&
+      (!responseLimit || responseLimit < 1 || !Number.isInteger(Number(responseLimit)))
+    ) {
+      toast.error("Enter a whole response limit greater than zero.");
+      return;
+    }
+    if (isExpiryEnabled && !expiresAt) {
+      toast.error("Choose an expiry date.");
+      return;
+    }
     try {
       // 1. Save general and access settings
       await updateFormMutation.mutateAsync({
         id: formId,
         title,
-        description: description || undefined,
+        description,
         slug,
         status: status as any,
         visibility: visibility as any,
         submitButtonText,
-        successMessage: successMessage || undefined,
-        redirectUrl: redirectUrl || undefined,
+        successMessage,
+        redirectUrl,
         requireEmail,
         themeName,
         allowMultipleResponses: allowMultiple,
@@ -168,45 +212,37 @@ export default function FormSettingsPage() {
         notifyRespondent,
       });
 
-      toast.success("Ship log updated successfully! Coordinates aligned.");
+      toast.success("Your settings have been saved.");
       refetch();
       refetchNotifs();
     } catch (err: any) {
       console.error(err);
-      toast.error(err.message || "Failed to update ship coordinates.");
+      toast.error(err.message || "Unable to save settings.");
     }
   };
 
   const handleCopyLink = () => {
     const publicUrl = `${window.location.origin}/f/${slug}`;
     navigator.clipboard.writeText(publicUrl);
-    toast.success("Island survey link copied!");
+    toast.success("Form link copied to clipboard.");
   };
 
   if (isLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center py-40 text-wano-cream/40 gap-4">
-        <Loader2 className="w-12 h-12 animate-spin text-wano-gold" />
-        <h3 className="font-heading text-lg font-bold text-wano-cream">Aligning Log Pose...</h3>
-        <p className="text-xs">Fetching access metrics and configuring cargo settings.</p>
-      </div>
-    );
+    return <LoadingState label="Loading settings…" />;
   }
 
   if (error || !form) {
     return (
-      <div className="flex flex-col items-center justify-center py-32 bg-ocean-mid/20 rounded-2xl border-2 border-dashed border-wano-crimson/30 max-w-xl mx-auto p-8 text-center">
-        <div className="w-16 h-16 rounded-full bg-wano-crimson/10 border border-wano-crimson/30 flex items-center justify-center text-wano-crimson mb-6">
+      <div className="flex flex-col items-center justify-center py-32 bg-white/20 rounded-2xl border-2 border-dashed border-blue-600/30 max-w-xl mx-auto p-8 text-center">
+        <div className="w-16 h-16 rounded-full bg-blue-600/10 border border-blue-600/30 flex items-center justify-center text-blue-600 mb-6">
           <Compass className="w-7 h-7" />
         </div>
-        <h3 className="font-heading text-lg font-bold text-wano-cream mb-2">
-          Island Hidden by Fog
-        </h3>
-        <p className="text-xs text-wano-cream/50 mb-6">
-          {error?.message || "We could not trace this island setting credentials on the sea maps."}
+        <h3 className="font-sans text-lg font-bold text-slate-800 mb-2">Form unavailable</h3>
+        <p className="text-xs text-slate-800/50 mb-6">
+          {error?.message || "We could not load the settings for this form."}
         </p>
-        <Button onClick={() => router.push("/dashboard")} className="btn-crimson">
-          Return to Cabin
+        <Button onClick={() => router.push("/dashboard")} className="workspace-primary">
+          Back to forms
         </Button>
       </div>
     );
@@ -228,38 +264,38 @@ export default function FormSettingsPage() {
       <div className="max-w-4xl mx-auto">
         <Tabs defaultValue="general" className="w-full flex flex-col md:flex-row gap-8">
           {/* Side Tabs List */}
-          <TabsList className="flex flex-row md:flex-col bg-ocean-mid/40 border border-ocean-surface/30 p-1.5 rounded-2xl md:w-64 shrink-0 justify-start overflow-x-auto md:overflow-x-visible h-auto space-x-1 md:space-x-0 md:space-y-1 axe-scrollbar">
+          <TabsList className="flex flex-row md:flex-col bg-white/40 border border-slate-200/30 p-1.5 rounded-2xl md:w-64 shrink-0 justify-start overflow-x-auto md:overflow-x-visible h-auto space-x-1 md:space-x-0 md:space-y-1 axe-scrollbar">
             <TabsTrigger
               value="general"
-              className="flex items-center gap-2.5 px-4 py-3 justify-start rounded-xl text-xs font-semibold font-heading text-wano-cream/60 hover:text-wano-cream hover:bg-ocean-surface/30 data-[state=active]:bg-wano-gold/15 data-[state=active]:text-wano-gold dark:text-wano-cream/60 dark:hover:text-wano-cream dark:data-[state=active]:text-wano-gold w-full text-left transition-all duration-200"
+              className="flex items-center gap-2.5 px-4 py-3 justify-start rounded-xl text-xs font-semibold font-sans text-slate-800/60 hover:text-slate-800 hover:bg-slate-200/30 data-[state=active]:bg-blue-600/15 data-[state=active]:text-blue-600 dark:text-slate-800/60 dark:hover:text-slate-800 dark:data-[state=active]:text-blue-600 w-full text-left transition-all duration-200"
             >
               <Settings2 className="w-4 h-4 shrink-0" />
               General Settings
             </TabsTrigger>
             <TabsTrigger
               value="security"
-              className="flex items-center gap-2.5 px-4 py-3 justify-start rounded-xl text-xs font-semibold font-heading text-wano-cream/60 hover:text-wano-cream hover:bg-ocean-surface/30 data-[state=active]:bg-wano-gold/15 data-[state=active]:text-wano-gold dark:text-wano-cream/60 dark:hover:text-wano-cream dark:data-[state=active]:text-wano-gold w-full text-left transition-all duration-200"
+              className="flex items-center gap-2.5 px-4 py-3 justify-start rounded-xl text-xs font-semibold font-sans text-slate-800/60 hover:text-slate-800 hover:bg-slate-200/30 data-[state=active]:bg-blue-600/15 data-[state=active]:text-blue-600 dark:text-slate-800/60 dark:hover:text-slate-800 dark:data-[state=active]:text-blue-600 w-full text-left transition-all duration-200"
             >
               <Shield className="w-4 h-4 shrink-0" />
               Security & Access
             </TabsTrigger>
             <TabsTrigger
               value="limits"
-              className="flex items-center gap-2.5 px-4 py-3 justify-start rounded-xl text-xs font-semibold font-heading text-wano-cream/60 hover:text-wano-cream hover:bg-ocean-surface/30 data-[state=active]:bg-wano-gold/15 data-[state=active]:text-wano-gold dark:text-wano-cream/60 dark:hover:text-wano-cream dark:data-[state=active]:text-wano-gold w-full text-left transition-all duration-200"
+              className="flex items-center gap-2.5 px-4 py-3 justify-start rounded-xl text-xs font-semibold font-sans text-slate-800/60 hover:text-slate-800 hover:bg-slate-200/30 data-[state=active]:bg-blue-600/15 data-[state=active]:text-blue-600 dark:text-slate-800/60 dark:hover:text-slate-800 dark:data-[state=active]:text-blue-600 w-full text-left transition-all duration-200"
             >
               <Clock className="w-4 h-4 shrink-0" />
               Limits & Expiry
             </TabsTrigger>
             <TabsTrigger
               value="notifications"
-              className="flex items-center gap-2.5 px-4 py-3 justify-start rounded-xl text-xs font-semibold font-heading text-wano-cream/60 hover:text-wano-cream hover:bg-ocean-surface/30 data-[state=active]:bg-wano-gold/15 data-[state=active]:text-wano-gold dark:text-wano-cream/60 dark:hover:text-wano-cream dark:data-[state=active]:text-wano-gold w-full text-left transition-all duration-200"
+              className="flex items-center gap-2.5 px-4 py-3 justify-start rounded-xl text-xs font-semibold font-sans text-slate-800/60 hover:text-slate-800 hover:bg-slate-200/30 data-[state=active]:bg-blue-600/15 data-[state=active]:text-blue-600 dark:text-slate-800/60 dark:hover:text-slate-800 dark:data-[state=active]:text-blue-600 w-full text-left transition-all duration-200"
             >
               <Bell className="w-4 h-4 shrink-0" />
               Notifications
             </TabsTrigger>
             <TabsTrigger
               value="sharing"
-              className="flex items-center gap-2.5 px-4 py-3 justify-start rounded-xl text-xs font-semibold font-heading text-wano-cream/60 hover:text-wano-cream hover:bg-ocean-surface/30 data-[state=active]:bg-wano-gold/15 data-[state=active]:text-wano-gold dark:text-wano-cream/60 dark:hover:text-wano-cream dark:data-[state=active]:text-wano-gold w-full text-left transition-all duration-200"
+              className="flex items-center gap-2.5 px-4 py-3 justify-start rounded-xl text-xs font-semibold font-sans text-slate-800/60 hover:text-slate-800 hover:bg-slate-200/30 data-[state=active]:bg-blue-600/15 data-[state=active]:text-blue-600 dark:text-slate-800/60 dark:hover:text-slate-800 dark:data-[state=active]:text-blue-600 w-full text-left transition-all duration-200"
             >
               <QrCode className="w-4 h-4 shrink-0" />
               Share & Embed
@@ -267,235 +303,221 @@ export default function FormSettingsPage() {
           </TabsList>
 
           {/* TAB PANELS CONTENT */}
-          <div className="flex-1 bg-ocean-mid/20 border border-ocean-surface/20 p-6 md:p-8 rounded-2xl shadow-md min-h-[400px] relative overflow-hidden">
+          <div className="flex-1 bg-white/20 border border-slate-200/20 p-6 md:p-8 rounded-2xl shadow-md min-h-[400px] relative overflow-hidden">
             {/* Swirl pulse backdrop detail */}
             <div className="absolute -bottom-16 -right-16 w-48 h-48 fruit-swirl-subtle rounded-full opacity-5 blur-2xl pointer-events-none" />
 
             {/* 1. GENERAL TAB */}
             <TabsContent value="general" className="space-y-5 mt-0 outline-none">
-              <div className="border-b border-ocean-surface/20 pb-3 mb-2">
-                <h3 className="font-heading text-lg font-bold text-wano-cream flex items-center gap-2">
-                  <Settings2 className="w-5 h-5 text-wano-gold" />
+              <div className="border-b border-slate-200/20 pb-3 mb-2">
+                <h3 className="font-sans text-lg font-bold text-slate-800 flex items-center gap-2">
+                  <Settings2 className="w-5 h-5 text-blue-600" />
                   General Settings
                 </h3>
-                <p className="text-[11px] text-wano-cream/45">
-                  Setup your core island parameters and communication logs.
+                <p className="text-[11px] text-slate-800/45">
+                  Manage form details, appearance, and submission settings.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="space-y-1.5 col-span-2">
-                  <Label className="text-[10px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
-                    Title <span className="text-wano-crimson">*</span>
+                  <Label className="text-[10px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
+                    Title <span className="text-blue-600">*</span>
                   </Label>
                   <Input
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    className="bg-ocean-deep/60 border-ocean-surface focus:border-wano-gold/40 focus:ring-0 rounded-xl text-xs"
+                    className="bg-slate-50/60 border-slate-200 focus:border-blue-600/40 focus:ring-0 rounded-xl text-xs"
                   />
                 </div>
 
                 <div className="space-y-1.5 col-span-2">
-                  <Label className="text-[10px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
+                  <Label className="text-[10px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
                     Description
                   </Label>
                   <Textarea
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    className="bg-ocean-deep/60 border-ocean-surface focus:border-wano-gold/40 focus:ring-0 rounded-xl resize-none text-xs h-20"
+                    className="bg-slate-50/60 border-slate-200 focus:border-blue-600/40 focus:ring-0 rounded-xl resize-none text-xs h-20"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-[10px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
-                    Slug Path <span className="text-wano-crimson">*</span>
+                  <Label className="text-[10px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
+                    Form link ending <span className="text-blue-600">*</span>
                   </Label>
                   <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] text-wano-cream/30 font-mono">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] text-slate-800/30 font-mono">
                       /f/
                     </span>
                     <Input
                       value={slug}
                       onChange={(e) => setSlug(e.target.value)}
-                      className="bg-ocean-deep/60 border-ocean-surface focus:border-wano-gold/40 focus:ring-0 rounded-xl text-xs pl-8 text-wano-gold font-mono"
+                      className="bg-slate-50/60 border-slate-200 focus:border-blue-600/40 focus:ring-0 rounded-xl text-xs pl-8 text-blue-600 font-mono"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-[10px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
+                  <Label className="text-[10px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
                     Form Status
                   </Label>
                   <Select value={status} onValueChange={setStatus}>
-                    <SelectTrigger className="bg-ocean-deep/60 border-ocean-surface text-wano-cream rounded-xl text-xs focus:ring-0">
+                    <SelectTrigger className="bg-slate-50/60 border-slate-200 text-slate-800 rounded-xl text-xs focus:ring-0">
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent className="glass-panel border-ocean-surface text-wano-cream">
-                      <SelectItem value="draft" className="text-xs hover:bg-ocean-surface/60">
-                        Draft (Parchment locked)
+                    <SelectContent className="professional-ui workspace-panel border-slate-200 text-slate-800">
+                      <SelectItem value="draft" className="text-xs hover:bg-slate-200/60">
+                        Draft
                       </SelectItem>
-                      <SelectItem value="published" className="text-xs hover:bg-ocean-surface/60">
-                        Published (Setting sail)
+                      <SelectItem value="published" className="text-xs hover:bg-slate-200/60">
+                        Published
                       </SelectItem>
-                      <SelectItem value="unpublished" className="text-xs hover:bg-ocean-surface/60">
-                        Unpublished (Anchored)
+                      <SelectItem value="unpublished" className="text-xs hover:bg-slate-200/60">
+                        Unpublished
                       </SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-[10px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
+                  <Label className="text-[10px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
                     Submit Button Text
                   </Label>
                   <Input
                     value={submitButtonText}
                     onChange={(e) => setSubmitButtonText(e.target.value)}
-                    className="bg-ocean-deep/60 border-ocean-surface focus:border-wano-gold/40 focus:ring-0 rounded-xl text-xs"
+                    className="bg-slate-50/60 border-slate-200 focus:border-blue-600/40 focus:ring-0 rounded-xl text-xs"
                   />
                 </div>
 
                 <div className="space-y-1.5 col-span-2">
-                  <Label className="text-[10px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
+                  <Label className="text-[10px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
                     Success Message
                   </Label>
                   <Textarea
                     value={successMessage}
                     onChange={(e) => setSuccessMessage(e.target.value)}
-                    placeholder="e.g. Thank you! Your response is locked inside the treasure chest!"
-                    className="bg-ocean-deep/60 border-ocean-surface focus:border-wano-gold/40 focus:ring-0 rounded-xl resize-none text-xs h-20"
+                    placeholder="e.g. Thank you! Your response has been received."
+                    className="bg-slate-50/60 border-slate-200 focus:border-blue-600/40 focus:ring-0 rounded-xl resize-none text-xs h-20"
                   />
                 </div>
 
                 <div className="space-y-1.5 col-span-2">
-                  <Label className="text-[10px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
+                  <Label className="text-[10px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
                     Redirect URL
                   </Label>
                   <Input
                     value={redirectUrl}
                     onChange={(e) => setRedirectUrl(e.target.value)}
-                    placeholder="https://mygrandline.com/success"
-                    className="bg-ocean-deep/60 border-ocean-surface focus:border-wano-gold/40 focus:ring-0 rounded-xl text-xs font-mono"
+                    placeholder="https://example.com/thank-you"
+                    className="bg-slate-50/60 border-slate-200 focus:border-blue-600/40 focus:ring-0 rounded-xl text-xs font-mono"
                   />
                 </div>
 
-                <div className="flex items-center justify-between p-4 bg-ocean-deep/40 rounded-xl border border-ocean-surface/20 col-span-2 mt-2">
+                <div className="flex items-center justify-between p-4 bg-slate-50/40 rounded-xl border border-slate-200/20 col-span-2 mt-2">
                   <div className="space-y-1 pr-4 text-left">
-                    <div className="text-xs font-bold text-wano-cream flex items-center gap-1.5 font-heading">
-                      <Compass className="w-3.5 h-3.5 text-wano-gold" />
-                      Multi-Page Form Experience
+                    <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 font-sans">
+                      <Compass className="w-3.5 h-3.5 text-blue-600" />
+                      One question per page
                     </div>
-                    <div className="text-[10px] text-wano-cream/40 leading-relaxed">
-                      Render each question step-by-step with clean page transitions instead of
-                      listing them all on a single scrolling page.
+                    <div className="text-[10px] text-slate-800/40 leading-relaxed">
+                      Let people move through the form one question at a time.
                     </div>
                   </div>
                   <Switch checked={isMultiPage} onCheckedChange={setIsMultiPage} />
                 </div>
 
-                {/* Dynamic Theme & Aesthetic Selection */}
-                <div className="space-y-3 col-span-2 mt-4 pt-4 border-t border-ocean-surface/20">
-                  <Label className="text-[10px] uppercase tracking-wider text-wano-gold font-bold font-heading flex items-center gap-1.5">
-                    ✨ Island Theme & Aesthetic
-                  </Label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    {/* Wano Theme Choice */}
-                    <div
-                      onClick={() => setThemeName("wano")}
-                      className={cn(
-                        "relative flex flex-col p-4 rounded-2xl border-2 cursor-pointer transition-all duration-300 overflow-hidden group select-none min-h-[96px]",
-                        themeName === "wano"
-                          ? "bg-ocean-deep/60 border-wano-gold shadow-[0_0_12px_rgba(201,168,76,0.15)]"
-                          : "bg-ocean-deep/30 border-ocean-surface/40 hover:border-ocean-surface/80 hover:bg-ocean-deep/50",
-                      )}
-                    >
-                      {/* Corner details */}
-                      <div className="absolute top-0 right-0 w-8 h-8 pointer-events-none opacity-40 group-hover:opacity-75 transition-opacity">
-                        <div className="absolute top-1 right-1 w-2 h-2 border-t border-r border-wano-gold" />
+                <div className="r2-interview-card col-span-2">
+                  <div className="r2-interview-top">
+                    <div className="space-y-1 pr-4 text-left">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold flex items-center gap-1.5 font-sans" style={{ color: "var(--r2-ink)" }}>
+                          <MessageSquare className="w-3.5 h-3.5" style={{ color: "var(--r2-accent)" }} />
+                          AI interview
+                        </span>
+                        <span className={`r2-chip ${interviewEnabled ? "r2-chip-ok" : "r2-chip-muted"}`}>
+                          {interviewEnabled ? "Active" : "Off"}
+                        </span>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-2xl">🌸</span>
-                        <div className="text-left">
-                          <h4 className="text-xs font-bold text-wano-cream font-heading">
-                            Wano Country Theme
-                          </h4>
-                          <p className="text-[10px] text-wano-cream/40 leading-relaxed mt-0.5">
-                            Original One Piece styling with falling sakura cherry blossoms and gold
-                            calligraphy borders.
-                          </p>
-                        </div>
-                      </div>
-                      {themeName === "wano" && (
-                        <div className="absolute bottom-1 right-2 text-[9px] font-heading font-bold text-wano-gold tracking-widest uppercase">
-                          ACTIVE VOYAGE
-                        </div>
-                      )}
+                      <p className="text-[11px] leading-relaxed" style={{ color: "var(--r2-muted)" }}>
+                        People can answer in a chat or use the regular form. Both options save answers in Responses.
+                      </p>
                     </div>
-
-                    {/* Stark Tech Theme Choice */}
-                    <div
-                      onClick={() => setThemeName("stark")}
-                      className={cn(
-                        "relative flex flex-col p-4 rounded-2xl border-2 cursor-pointer transition-all duration-300 overflow-hidden group select-none min-h-[96px]",
-                        themeName === "stark"
-                          ? "bg-ocean-deep/60 border-[#00f0ff] shadow-[0_0_12px_rgba(0,240,255,0.15)]"
-                          : "bg-ocean-deep/30 border-ocean-surface/40 hover:border-ocean-surface/80 hover:bg-ocean-deep/50",
+                    <div className="flex items-center gap-2 shrink-0">
+                      {updateInterviewModeMutation.isPending && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: "var(--r2-muted)" }} />
                       )}
-                    >
-                      {/* Circular tech ring decoration */}
-                      <div
-                        className="absolute -top-3 -right-3 w-12 h-12 rounded-full border border-[#00f0ff]/5 pointer-events-none group-hover:border-[#00f0ff]/10 transition-colors animate-spin"
-                        style={{ animationDuration: "12s" }}
+                      <Switch
+                        checked={interviewEnabled}
+                        disabled={updateInterviewModeMutation.isPending}
+                        onCheckedChange={handleToggleInterviewMode}
+                        aria-label="Offer an AI interview"
                       />
-                      <div className="flex items-center gap-3">
-                        <span className="text-2xl">🛡️</span>
-                        <div className="text-left">
-                          <h4 className="text-xs font-bold text-wano-cream font-heading">
-                            Stark Tech Theme
-                          </h4>
-                          <p className="text-[10px] text-wano-cream/40 leading-relaxed mt-0.5">
-                            Futuristic Avengers/Jarvis blueprints with floating data grid lines and
-                            electric cyan HUD accents.
-                          </p>
-                        </div>
-                      </div>
-                      {themeName === "stark" && (
-                        <div className="absolute bottom-1 right-2 text-[9px] font-heading font-bold text-[#00f0ff] tracking-widest uppercase">
-                          ACTIVE HUD
-                        </div>
+                    </div>
+                  </div>
+                  {interviewEnabled && (
+                    <div className="r2-interview-footer">
+                      {form.status === "published" ? (
+                        <Link
+                          href={`/f/${form.slug}?mode=interview`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="r2-btn r2-btn-sm"
+                        >
+                          <ExternalLink size={12} aria-hidden="true" />
+                          Open AI interview
+                        </Link>
+                      ) : (
+                        <span className="text-xs">Publish the form to open the interview link.</span>
                       )}
                     </div>
+                  )}
+                </div>
 
-                    {/* Gotham Knight Theme Choice (Batman) */}
-                    <div
-                      onClick={() => setThemeName("batman")}
-                      className={cn(
-                        "relative flex flex-col p-4 rounded-2xl border-2 cursor-pointer transition-all duration-300 overflow-hidden group select-none min-h-[96px]",
-                        themeName === "batman"
-                          ? "bg-ocean-deep/60 border-[#F5B921] shadow-[0_0_12px_rgba(245,185,33,0.15)]"
-                          : "bg-ocean-deep/30 border-ocean-surface/40 hover:border-ocean-surface/80 hover:bg-ocean-deep/50",
-                      )}
-                    >
-                      {/* Spot light overlay */}
-                      <div className="absolute -bottom-8 -left-8 w-16 h-16 bg-[#F5B921]/5 pointer-events-none rounded-full blur-xl group-hover:bg-[#F5B921]/10 transition-colors" />
-                      <div className="flex items-center gap-3">
-                        <span className="text-2xl">🦇</span>
-                        <div className="text-left">
-                          <h4 className="text-xs font-bold text-wano-cream font-heading">
-                            Gotham Knight
-                          </h4>
-                          <p className="text-[10px] text-wano-cream/40 leading-relaxed mt-0.5">
-                            Gothic charcoal overlays, golden Bat-Signal spotlights, tactical
-                            blueprint grids, and custom Bat-Symbol ratings.
-                          </p>
-                        </div>
-                      </div>
-                      {themeName === "batman" && (
-                        <div className="absolute bottom-1 right-2 text-[9px] font-heading font-bold text-[#F5B921] tracking-widest uppercase">
-                          GOTHAM SYS
-                        </div>
-                      )}
-                    </div>
+                {/* Dynamic Theme & Aesthetic Selection */}
+                <div className="space-y-3 col-span-2 mt-4 pt-4 border-t border-slate-200/20">
+                  <Label className="text-[10px] uppercase tracking-wider text-blue-600 font-bold font-sans flex items-center gap-1.5">
+                    Form appearance
+                  </Label>
+                  <div className="settings-theme-options">
+                    {[
+                      {
+                        id: "wano",
+                        name: "One Piece",
+                        detail:
+                          "The original Wano experience, with cherry blossoms and gold accents.",
+                      },
+                      {
+                        id: "stark",
+                        name: "Executive",
+                        detail: "A clean navy and white canvas for company forms and feedback.",
+                      },
+                      {
+                        id: "batman",
+                        name: "Marwadi University",
+                        detail:
+                          "University branding, warm neutrals, and a classic academic layout.",
+                      },
+                      {
+                        id: "custom",
+                        name: "Custom Studio",
+                        detail: "Your saved design. Open Design Studio to customize every detail.",
+                      },
+                    ].map((theme) => (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        aria-pressed={themeName === theme.id}
+                        onClick={() => setThemeName(theme.id)}
+                        className={`settings-theme-option ${themeName === theme.id ? "selected" : ""}`}
+                      >
+                        <span className={`settings-theme-swatch swatch-${theme.id}`} />
+                        <strong>{theme.name}</strong>
+                        <span>{theme.detail}</span>
+                        <small>{themeName === theme.id ? "Selected" : "Select theme"}</small>
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -503,84 +525,82 @@ export default function FormSettingsPage() {
 
             {/* 2. SECURITY TAB */}
             <TabsContent value="security" className="space-y-5 mt-0 outline-none">
-              <div className="border-b border-ocean-surface/20 pb-3 mb-2">
-                <h3 className="font-heading text-lg font-bold text-wano-cream flex items-center gap-2">
-                  <Shield className="w-5 h-5 text-wano-gold" />
+              <div className="border-b border-slate-200/20 pb-3 mb-2">
+                <h3 className="font-sans text-lg font-bold text-slate-800 flex items-center gap-2">
+                  <Shield className="w-5 h-5 text-blue-600" />
                   Security & Access
                 </h3>
-                <p className="text-[11px] text-wano-cream/45">
-                  Apply Conqueror's Haki shields to password lock or isolate respondents.
+                <p className="text-[11px] text-slate-800/45">
+                  Manage who can access this form and how they can respond.
                 </p>
               </div>
 
               <div className="space-y-5">
                 {/* Visibility option */}
-                <div className="flex items-center justify-between p-4 bg-ocean-deep/40 rounded-xl border border-ocean-surface/20">
+                <div className="flex items-center justify-between p-4 bg-slate-50/40 rounded-xl border border-slate-200/20">
                   <div className="space-y-1 min-w-0 pr-4">
-                    <div className="text-xs font-bold text-wano-cream flex items-center gap-1.5 font-heading">
-                      <Globe className="w-3.5 h-3.5 text-wano-gold" />
+                    <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 font-sans">
+                      <Globe className="w-3.5 h-3.5 text-blue-600" />
                       Visibility Setting
                     </div>
-                    <div className="text-[10px] text-wano-cream/40 leading-relaxed">
-                      Public forms appear on the Explore Map grid. Unlisted forms are hidden except
-                      via direct link.
+                    <div className="text-[10px] text-slate-800/40 leading-relaxed">
+                      Public forms appear in Explore. Unlisted forms are available by link.
                     </div>
                   </div>
                   <Select value={visibility} onValueChange={setVisibility}>
-                    <SelectTrigger className="bg-ocean-deep/60 border-ocean-surface text-wano-cream rounded-xl text-xs w-32 focus:ring-0 shrink-0">
+                    <SelectTrigger className="bg-slate-50/60 border-slate-200 text-slate-800 rounded-xl text-xs w-32 focus:ring-0 shrink-0">
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent className="glass-panel border-ocean-surface text-wano-cream">
+                    <SelectContent className="professional-ui workspace-panel border-slate-200 text-slate-800">
                       <SelectItem value="public" className="text-xs">
-                        Public Map
+                        Public
                       </SelectItem>
                       <SelectItem value="unlisted" className="text-xs">
-                        Unlisted Route
+                        Unlisted
                       </SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
                 {/* Require Email */}
-                <div className="flex items-center justify-between p-4 bg-ocean-deep/40 rounded-xl border border-ocean-surface/20">
+                <div className="flex items-center justify-between p-4 bg-slate-50/40 rounded-xl border border-slate-200/20">
                   <div className="space-y-1">
-                    <div className="text-xs font-bold text-wano-cream flex items-center gap-1.5 font-heading">
-                      <Mail className="w-3.5 h-3.5 text-wano-gold" />
+                    <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 font-sans">
+                      <Mail className="w-3.5 h-3.5 text-blue-600" />
                       Require Email
                     </div>
-                    <div className="text-[10px] text-wano-cream/40 leading-relaxed">
-                      Respondents must declare their email address in order to file answers.
+                    <div className="text-[10px] text-slate-800/40 leading-relaxed">
+                      Ask people for an email address before they submit.
                     </div>
                   </div>
                   <Switch checked={requireEmail} onCheckedChange={setRequireEmail} />
                 </div>
 
                 {/* Allow Multiple */}
-                <div className="flex items-center justify-between p-4 bg-ocean-deep/40 rounded-xl border border-ocean-surface/20">
+                <div className="flex items-center justify-between p-4 bg-slate-50/40 rounded-xl border border-slate-200/20">
                   <div className="space-y-1">
-                    <div className="text-xs font-bold text-wano-cream flex items-center gap-1.5 font-heading">
-                      <Compass className="w-3.5 h-3.5 text-wano-gold" />
+                    <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 font-sans">
+                      <Compass className="w-3.5 h-3.5 text-blue-600" />
                       Allow Multiple Responses
                     </div>
-                    <div className="text-[10px] text-wano-cream/40 leading-relaxed">
-                      Let the same ship file multiple survey responses. Turn off to restrict
-                      repeated submissions.
+                    <div className="text-[10px] text-slate-800/40 leading-relaxed">
+                      Allow people to submit more than once. Turn off to restrict repeated
+                      submissions.
                     </div>
                   </div>
                   <Switch checked={allowMultiple} onCheckedChange={setAllowMultiple} />
                 </div>
 
                 {/* Password Protection */}
-                <div className="p-4 bg-ocean-deep/40 rounded-xl border border-ocean-surface/20 space-y-4">
+                <div className="p-4 bg-slate-50/40 rounded-xl border border-slate-200/20 space-y-4">
                   <div className="flex items-center justify-between">
                     <div className="space-y-1">
-                      <div className="text-xs font-bold text-wano-cream flex items-center gap-1.5 font-heading">
-                        <Lock className="w-3.5 h-3.5 text-wano-gold" />
+                      <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 font-sans">
+                        <Lock className="w-3.5 h-3.5 text-blue-600" />
                         Password Protection
                       </div>
-                      <div className="text-[10px] text-wano-cream/40 leading-relaxed">
-                        Respondents must unlock the island barrier using a passcode before answering
-                        questions.
+                      <div className="text-[10px] text-slate-800/40 leading-relaxed">
+                        Respondents must enter a password before answering questions.
                       </div>
                     </div>
                     <Switch checked={isPasswordEnabled} onCheckedChange={setIsPasswordEnabled} />
@@ -588,15 +608,15 @@ export default function FormSettingsPage() {
 
                   {isPasswordEnabled && (
                     <div className="space-y-1.5 animate-fadeIn">
-                      <Label className="text-[9px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
+                      <Label className="text-[9px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
                         Password
                       </Label>
                       <Input
                         type="password"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Enter coordinate pass code..."
-                        className="bg-ocean-deep/60 border-ocean-surface text-wano-cream text-xs focus:border-wano-gold/45 focus:ring-0 rounded-xl"
+                        placeholder="Enter a password"
+                        className="bg-slate-50/60 border-slate-200 text-slate-800 text-xs focus:border-blue-600/45 focus:ring-0 rounded-xl"
                       />
                     </div>
                   )}
@@ -606,28 +626,27 @@ export default function FormSettingsPage() {
 
             {/* 3. LIMITS TAB */}
             <TabsContent value="limits" className="space-y-5 mt-0 outline-none">
-              <div className="border-b border-ocean-surface/20 pb-3 mb-2">
-                <h3 className="font-heading text-lg font-bold text-wano-cream flex items-center gap-2">
-                  <Clock className="w-5 h-5 text-wano-gold" />
+              <div className="border-b border-slate-200/20 pb-3 mb-2">
+                <h3 className="font-sans text-lg font-bold text-slate-800 flex items-center gap-2">
+                  <Clock className="w-5 h-5 text-blue-600" />
                   Limits & Expiry
                 </h3>
-                <p className="text-[11px] text-wano-cream/45">
-                  Set expiration thresholds or response caps before the island sinks.
+                <p className="text-[11px] text-slate-800/45">
+                  Choose when this form closes or set a maximum number of responses.
                 </p>
               </div>
 
               <div className="space-y-5">
                 {/* Expire settings */}
-                <div className="p-4 bg-ocean-deep/40 rounded-xl border border-ocean-surface/20 space-y-4">
+                <div className="p-4 bg-slate-50/40 rounded-xl border border-slate-200/20 space-y-4">
                   <div className="flex items-center justify-between">
                     <div className="space-y-1">
-                      <div className="text-xs font-bold text-wano-cream flex items-center gap-1.5 font-heading">
-                        <Clock className="w-3.5 h-3.5 text-wano-gold" />
+                      <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 font-sans">
+                        <Clock className="w-3.5 h-3.5 text-blue-600" />
                         Expiration Date
                       </div>
-                      <div className="text-[10px] text-wano-cream/40 leading-relaxed">
-                        Specify a strict expiration limit when the form will auto-close and refuse
-                        entries.
+                      <div className="text-[10px] text-slate-800/40 leading-relaxed">
+                        Stop accepting responses on the date you choose.
                       </div>
                     </div>
                     <Switch checked={isExpiryEnabled} onCheckedChange={setIsExpiryEnabled} />
@@ -635,29 +654,29 @@ export default function FormSettingsPage() {
 
                   {isExpiryEnabled && (
                     <div className="space-y-1.5 animate-fadeIn">
-                      <Label className="text-[9px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
+                      <Label className="text-[9px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
                         Date
                       </Label>
                       <Input
                         type="date"
                         value={expiresAt}
                         onChange={(e) => setExpiresAt(e.target.value)}
-                        className="bg-ocean-deep/60 border-ocean-surface text-wano-cream text-xs focus:border-wano-gold/45 focus:ring-0 rounded-xl w-full sm:w-48"
+                        className="bg-slate-50/60 border-slate-200 text-slate-800 text-xs focus:border-blue-600/45 focus:ring-0 rounded-xl w-full sm:w-48"
                       />
                     </div>
                   )}
                 </div>
 
                 {/* Response limit */}
-                <div className="p-4 bg-ocean-deep/40 rounded-xl border border-ocean-surface/20 space-y-4">
+                <div className="p-4 bg-slate-50/40 rounded-xl border border-slate-200/20 space-y-4">
                   <div className="flex items-center justify-between">
                     <div className="space-y-1">
-                      <div className="text-xs font-bold text-wano-cream flex items-center gap-1.5 font-heading">
-                        <Compass className="w-3.5 h-3.5 text-wano-gold" />
+                      <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 font-sans">
+                        <Compass className="w-3.5 h-3.5 text-blue-600" />
                         Response Count Limit
                       </div>
-                      <div className="text-[10px] text-wano-cream/40 leading-relaxed">
-                        Max submission threshold. Submissions shut off once this number is met.
+                      <div className="text-[10px] text-slate-800/40 leading-relaxed">
+                        Close the form after it receives this many responses.
                       </div>
                     </div>
                     <Switch
@@ -668,7 +687,7 @@ export default function FormSettingsPage() {
 
                   {isResponseLimitEnabled && (
                     <div className="space-y-1.5 animate-fadeIn">
-                      <Label className="text-[9px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
+                      <Label className="text-[9px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
                         Response Cap
                       </Label>
                       <Input
@@ -678,7 +697,7 @@ export default function FormSettingsPage() {
                           setResponseLimit(e.target.value !== "" ? Number(e.target.value) : "")
                         }
                         placeholder="e.g. 100 responses limit"
-                        className="bg-ocean-deep/60 border-ocean-surface text-wano-cream text-xs focus:border-wano-gold/45 focus:ring-0 rounded-xl w-full sm:w-48"
+                        className="bg-slate-50/60 border-slate-200 text-slate-800 text-xs focus:border-blue-600/45 focus:ring-0 rounded-xl w-full sm:w-48"
                       />
                     </div>
                   )}
@@ -688,43 +707,40 @@ export default function FormSettingsPage() {
 
             {/* 4. NOTIFICATIONS TAB */}
             <TabsContent value="notifications" className="space-y-5 mt-0 outline-none">
-              <div className="border-b border-ocean-surface/20 pb-3 mb-2">
-                <h3 className="font-heading text-lg font-bold text-wano-cream flex items-center gap-2">
-                  <Bell className="w-5 h-5 text-wano-gold" />
+              <div className="border-b border-slate-200/20 pb-3 mb-2">
+                <h3 className="font-sans text-lg font-bold text-slate-800 flex items-center gap-2">
+                  <Bell className="w-5 h-5 text-blue-600" />
                   Notifications
                 </h3>
-                <p className="text-[11px] text-wano-cream/45">
-                  Configure News Coos to dispatch email scrolls dynamically on answer logs.
+                <p className="text-[11px] text-slate-800/45">
+                  Choose who receives an email after each submission.
                 </p>
               </div>
 
               <div className="space-y-5">
                 {/* Notify Creator */}
-                <div className="flex items-center justify-between p-4 bg-ocean-deep/40 rounded-xl border border-ocean-surface/20">
+                <div className="flex items-center justify-between p-4 bg-slate-50/40 rounded-xl border border-slate-200/20">
                   <div className="space-y-1 pr-4">
-                    <div className="text-xs font-bold text-wano-cream flex items-center gap-1.5 font-heading">
-                      <Bell className="w-3.5 h-3.5 text-wano-gold" />
-                      Creator Notification
+                    <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 font-sans">
+                      <Bell className="w-3.5 h-3.5 text-blue-600" />
+                      Email me
                     </div>
-                    <div className="text-[10px] text-wano-cream/40 leading-relaxed">
-                      News Coo bird flies directly to your inbox (`
-                      {form?.userId ? "captain@cabin.com" : "authenticated-owner"}`) instantly on
-                      every new submission.
+                    <div className="text-[10px] text-slate-800/40 leading-relaxed">
+                      Get an email each time someone submits this form.
                     </div>
                   </div>
                   <Switch checked={notifyCreator} onCheckedChange={setNotifyCreator} />
                 </div>
 
                 {/* Notify Respondent */}
-                <div className="flex items-center justify-between p-4 bg-ocean-deep/40 rounded-xl border border-ocean-surface/20">
+                <div className="flex items-center justify-between p-4 bg-slate-50/40 rounded-xl border border-slate-200/20">
                   <div className="space-y-1 pr-4">
-                    <div className="text-xs font-bold text-wano-cream flex items-center gap-1.5 font-heading">
-                      <Mail className="w-3.5 h-3.5 text-wano-gold" />
-                      Respondent Notification
+                    <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 font-sans">
+                      <Mail className="w-3.5 h-3.5 text-blue-600" />
+                      Email respondents
                     </div>
-                    <div className="text-[10px] text-wano-cream/40 leading-relaxed">
-                      Send a thank-you confirmation email with a copy of answered coordinates back
-                      to the respondent automatically (requires Log Email enabled).
+                    <div className="text-[10px] text-slate-800/40 leading-relaxed">
+                      Send respondents a copy of their answers when they request one.
                     </div>
                   </div>
                   <Switch checked={notifyRespondent} onCheckedChange={setNotifyRespondent} />
@@ -734,21 +750,21 @@ export default function FormSettingsPage() {
 
             {/* 5. SHARING TAB */}
             <TabsContent value="sharing" className="space-y-5 mt-0 outline-none">
-              <div className="border-b border-ocean-surface/20 pb-3 mb-2">
-                <h3 className="font-heading text-lg font-bold text-wano-cream flex items-center gap-2">
-                  <QrCode className="w-5 h-5 text-wano-gold" />
+              <div className="border-b border-slate-200/20 pb-3 mb-2">
+                <h3 className="font-sans text-lg font-bold text-slate-800 flex items-center gap-2">
+                  <QrCode className="w-5 h-5 text-blue-600" />
                   Share & Embed
                 </h3>
-                <p className="text-[11px] text-wano-cream/45">
-                  Expose your island coordinates or generate interactive QR codes for pirates.
+                <p className="text-[11px] text-slate-800/45">
+                  Share your form with a direct link or a QR code.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
                 {/* Left: QR Display */}
-                <div className="md:col-span-4 flex flex-col items-center justify-center bg-ocean-deep/40 p-4 rounded-2xl border border-ocean-surface/30">
+                <div className="md:col-span-4 flex flex-col items-center justify-center bg-slate-50/40 p-4 rounded-2xl border border-slate-200/30">
                   {qrCode?.qrCodeUrl ? (
-                    <div className="relative w-40 h-40 bg-[#FFFFFF] p-2 rounded-xl border-2 border-wano-gold/30 flex items-center justify-center overflow-hidden">
+                    <div className="relative w-40 h-40 bg-[#FFFFFF] p-2 rounded-xl border-2 border-blue-600/30 flex items-center justify-center overflow-hidden">
                       <Image
                         src={qrCode.qrCodeUrl}
                         alt="Form QR Code"
@@ -759,30 +775,30 @@ export default function FormSettingsPage() {
                       />
                     </div>
                   ) : (
-                    <div className="w-40 h-40 bg-ocean-deep border border-dashed border-ocean-surface/60 rounded-xl flex items-center justify-center text-wano-cream/20">
-                      <Loader2 className="w-6 h-6 animate-spin text-wano-gold" />
+                    <div className="w-40 h-40 bg-slate-50 border border-dashed border-slate-200/60 rounded-xl flex items-center justify-center text-slate-800/20">
+                      <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
                     </div>
                   )}
-                  <span className="text-[9px] text-wano-cream/40 font-mono mt-3 uppercase tracking-wider">
-                    Log Pose QR Scanner
+                  <span className="text-[9px] text-slate-800/40 font-mono mt-3 uppercase tracking-wider">
+                    Share with a QR code
                   </span>
                 </div>
 
                 {/* Right: Link & Embeds details */}
                 <div className="md:col-span-8 space-y-4">
                   <div className="space-y-1.5">
-                    <Label className="text-[9px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
+                    <Label className="text-[9px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
                       Survey URL
                     </Label>
                     <div className="flex gap-2">
                       <Input
                         readOnly
                         value={`${window.location.origin}/f/${slug}`}
-                        className="bg-ocean-deep/60 border-ocean-surface text-wano-gold text-xs rounded-xl font-mono flex-1 select-all"
+                        className="bg-slate-50/60 border-slate-200 text-blue-600 text-xs rounded-xl font-mono flex-1 select-all"
                       />
                       <Button
                         onClick={handleCopyLink}
-                        className="btn-crimson text-xs rounded-xl px-4 font-bold shadow-md h-auto"
+                        className="workspace-primary text-xs rounded-xl px-4 font-bold shadow-md h-auto"
                       >
                         Copy
                       </Button>
@@ -790,16 +806,16 @@ export default function FormSettingsPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-[9px] uppercase tracking-wider text-wano-cream/60 font-semibold font-heading">
+                    <Label className="text-[9px] uppercase tracking-wider text-slate-800/60 font-semibold font-sans">
                       iFrame Embed Code
                     </Label>
                     <Textarea
                       readOnly
                       value={`<iframe src="${window.location.origin}/f/${slug}" width="100%" height="700px" frameborder="0"></iframe>`}
-                      className="bg-ocean-deep/60 border-ocean-surface text-wano-cream/70 text-[10px] rounded-xl font-mono resize-none h-16 select-all axe-scrollbar"
+                      className="bg-slate-50/60 border-slate-200 text-slate-800/70 text-[10px] rounded-xl font-mono resize-none h-16 select-all axe-scrollbar"
                     />
-                    <span className="text-[9px] text-wano-cream/30 block leading-tight">
-                      Paste this HTML frame to host this survey on your own custom web crew page.
+                    <span className="text-[9px] text-slate-800/30 block leading-tight">
+                      Paste this HTML into your website to embed the form.
                     </span>
                   </div>
                 </div>
@@ -807,24 +823,24 @@ export default function FormSettingsPage() {
             </TabsContent>
 
             {/* Bottom Actions Row (For saving changed parameters) */}
-            <div className="border-t border-ocean-surface/20 pt-6 mt-8 flex items-center justify-between">
-              <span className="text-[10px] text-wano-cream/30 font-mono leading-none">
+            <div className="border-t border-slate-200/20 pt-6 mt-8 flex items-center justify-between">
+              <span className="text-[10px] text-slate-800/30 font-mono leading-none">
                 * Sync settings before exit
               </span>
               <Button
                 onClick={handleSaveSettings}
                 disabled={isSaving}
-                className="btn-crimson hover:shadow-[0_0_15px_rgba(196,30,58,0.4)] text-wano-cream font-bold px-6 py-3 rounded-xl text-xs flex items-center gap-2"
+                className="workspace-primary hover:shadow-[0_0_15px_rgba(196,30,58,0.4)] text-slate-800 font-bold px-6 py-3 rounded-xl text-xs flex items-center gap-2"
               >
                 {isSaving ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Updating Pose...
+                    Saving…
                   </>
                 ) : (
                   <>
                     <Save className="w-3.5 h-3.5" />
-                    Update settings ⚓
+                    Save settings
                   </>
                 )}
               </Button>

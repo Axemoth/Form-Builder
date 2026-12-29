@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadingState } from "~/components/layout/loading-state";
+
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import { trpc } from "~/trpc/client";
@@ -76,13 +78,13 @@ export default function FormResponsesPage() {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-        toast.success("Treasure coordinates successfully exported to CSV!");
+        toast.success("Responses exported successfully.");
       } else {
-        toast.error("No CSV cargo retrieved.");
+        toast.error("There are no responses to export.");
       }
     } catch (err: any) {
       console.error(err);
-      toast.error("Failed to export responses cargo.");
+      toast.error("Unable to export responses.");
     }
   };
 
@@ -100,22 +102,14 @@ export default function FormResponsesPage() {
   };
 
   if (isFormLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center py-40 text-wano-cream/40 gap-4">
-        <Loader2 className="w-12 h-12 animate-spin text-wano-gold" />
-        <h3 className="font-heading text-lg font-bold text-wano-cream">
-          Opening Treasure Chests...
-        </h3>
-        <p className="text-xs">Locating form submissions and packing database logs.</p>
-      </div>
-    );
+    return <LoadingState label="Loading responses…" />;
   }
 
   if (!form) {
     return (
-      <div className="text-center py-20 bg-ocean-mid/20 border border-wano-crimson/30 rounded-2xl max-w-md mx-auto p-6">
-        <h3 className="font-heading text-lg font-bold text-wano-crimson mb-2">Island Lost</h3>
-        <p className="text-xs text-wano-cream/50">We could not retrieve this form's credentials.</p>
+      <div className="text-center py-20 bg-white/20 border border-blue-600/30 rounded-2xl max-w-md mx-auto p-6">
+        <h3 className="font-sans text-lg font-bold text-blue-600 mb-2">Form unavailable</h3>
+        <p className="text-xs text-slate-800/50">We could not retrieve this form's credentials.</p>
       </div>
     );
   }
@@ -132,18 +126,18 @@ export default function FormResponsesPage() {
       />
 
       {/* Stats and Filter Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-ocean-mid/45 border border-ocean-surface/30 rounded-2xl shadow-md">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-white/45 border border-slate-200/30 rounded-2xl shadow-md">
         {/* Total counts and CSV action */}
         <div className="flex flex-wrap items-center gap-5">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-wano-gold/15 border border-wano-gold/25 flex items-center justify-center text-wano-gold">
+            <div className="w-12 h-12 rounded-xl bg-blue-600/15 border border-blue-600/25 flex items-center justify-center text-blue-600">
               <Trophy className="w-5 h-5 animate-pulse" />
             </div>
             <div>
-              <h4 className="text-[10px] text-wano-cream/50 font-mono uppercase tracking-wider">
-                Total Cargo Collected
+              <h4 className="text-[10px] text-slate-800/50 font-mono uppercase tracking-wider">
+              Total responses
               </h4>
-              <p className="font-heading text-xl font-bold text-wano-cream">
+              <p className="font-sans text-xl font-bold text-slate-800">
                 {totalResponses} {totalResponses === 1 ? "Response" : "Responses"}
               </p>
             </div>
@@ -152,17 +146,17 @@ export default function FormResponsesPage() {
           <Button
             onClick={handleExport}
             disabled={totalResponses === 0 || isExporting}
-            className="btn-gold text-xs h-10 rounded-xl px-4 flex items-center gap-2"
+            className="workspace-primary text-xs h-10 rounded-xl px-4 flex items-center gap-2"
           >
             {isExporting ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin text-ocean-deep" />
-                Shipping CSV...
+                <Loader2 className="w-4 h-4 animate-spin text-slate-50" />
+                Exporting…
               </>
             ) : (
               <>
-                <Download className="w-4 h-4 text-ocean-deep" />
-                Claim CSV Treasure
+                <Download className="w-4 h-4 text-slate-50" />
+                Download CSV
               </>
             )}
           </Button>
@@ -170,32 +164,32 @@ export default function FormResponsesPage() {
 
         {/* Search filter input */}
         <div className="relative w-full md:w-80">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-wano-cream/40" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-800/40" />
           <Input
             value={emailSearch}
             onChange={handleSearchChange}
             placeholder="Search by respondent email..."
-            className="bg-ocean-deep/60 border-ocean-surface text-wano-cream pl-9 pr-4 py-2 rounded-xl text-xs w-full focus:border-wano-gold/45 focus:ring-0"
+            className="bg-slate-50/60 border-slate-200 text-slate-800 pl-9 pr-4 py-2 rounded-xl text-xs w-full focus:border-blue-600/45 focus:ring-0"
           />
         </div>
       </div>
 
       {/* Responses Cargo Log */}
       {isResponsesLoading ? (
-        <div className="flex flex-col items-center justify-center py-20 text-wano-cream/45 gap-2.5">
-          <Loader2 className="w-8 h-8 animate-spin text-wano-gold" />
-          <p className="text-xs font-heading">Sifting through the scroll logs...</p>
+        <div className="flex flex-col items-center justify-center py-20 text-slate-800/45 gap-2.5">
+          <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+          <p className="text-xs font-sans">Loading responses…</p>
         </div>
       ) : responses.length === 0 ? (
-        <div className="text-center py-16 bg-ocean-mid/15 border-2 border-dashed border-ocean-surface/60 rounded-2xl text-wano-cream/35">
-          <Trophy className="w-10 h-10 mx-auto stroke-1 text-wano-cream/25 mb-4 animate-pulse" />
-          <h4 className="font-heading font-semibold text-sm text-wano-cream/80 mb-1">
-            No Treasures Discovered Yet
+        <div className="text-center py-16 bg-white/15 border-2 border-dashed border-slate-200/60 rounded-2xl text-slate-800/35">
+          <Trophy className="w-10 h-10 mx-auto stroke-1 text-slate-800/25 mb-4 animate-pulse" />
+          <h4 className="font-sans font-semibold text-sm text-slate-800/80 mb-1">
+            {emailSearch ? "No matching responses" : "No responses yet"}
           </h4>
           <p className="text-xs max-w-xs mx-auto leading-relaxed">
             {emailSearch
-              ? "No submissions match this respondent email search filter."
-              : "Set sail! Share your Grand Line survey link to begin gathering devil fruit responses."}
+              ? "Try another email address or clear your search."
+              : "Share your form link to start collecting responses."}
           </p>
         </div>
       ) : (
@@ -205,14 +199,15 @@ export default function FormResponsesPage() {
             const completionTimeStr = res.metadata?.completionTime
               ? `${res.metadata.completionTime}s`
               : "Unknown";
-            const countryStr = res.metadata?.country || "Grand Line";
+            const country = res.metadata?.country;
+            const countryStr = country && country !== "Grand Line" ? country : "Unknown";
             const submissionDateStr = format(new Date(res.submittedAt), "PPP p");
 
             return (
               <div
                 key={res.id}
-                className={`bg-ocean-mid/30 border rounded-2xl hover:border-wano-gold/30 transition-all duration-300 overflow-hidden ${
-                  isExpanded ? "border-wano-gold/40 shadow-lg" : "border-ocean-surface/50"
+                className={`bg-white/30 border rounded-2xl hover:border-blue-600/30 transition-all duration-300 overflow-hidden ${
+                  isExpanded ? "border-blue-600/40 shadow-lg" : "border-slate-200/50"
                 }`}
               >
                 {/* Header Summary Row */}
@@ -221,31 +216,31 @@ export default function FormResponsesPage() {
                   className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer select-none"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-lg bg-wano-crimson/10 border border-wano-crimson/30 flex items-center justify-center text-wano-crimson font-heading font-bold text-xs shadow-inner">
+                    <div className="w-9 h-9 rounded-lg bg-blue-600/10 border border-blue-600/30 flex items-center justify-center text-blue-600 font-sans font-bold text-xs shadow-inner">
                       #{totalResponses - (page - 1) * limit - index}
                     </div>
                     <div>
-                      <h4 className="text-xs font-semibold text-wano-cream flex items-center gap-1.5">
-                        <User className="w-3.5 h-3.5 text-wano-gold/70" />
-                        {res.respondentEmail || "Anonymous Pirate"}
+                      <h4 className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                        <User className="w-3.5 h-3.5 text-blue-600/70" />
+                        {res.respondentEmail || "Anonymous respondent"}
                       </h4>
-                      <p className="text-[10px] text-wano-cream/40 font-mono flex items-center gap-1.5 mt-1 flex-wrap">
-                        <Calendar className="w-3 h-3 text-wano-crimson/70" />
+                      <p className="text-[10px] text-slate-800/40 font-mono flex items-center gap-1.5 mt-1 flex-wrap">
+                        <Calendar className="w-3 h-3 text-blue-600/70" />
                         {submissionDateStr}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4 flex-wrap text-[10px] font-mono text-wano-cream/50 sm:self-auto self-start pl-12 sm:pl-0">
+                  <div className="flex items-center gap-4 flex-wrap text-[10px] font-mono text-slate-800/50 sm:self-auto self-start pl-12 sm:pl-0">
                     <span className="flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-wano-gold" />
+                      <Clock className="w-3 h-3 text-blue-600" />
                       Speed: {completionTimeStr}
                     </span>
                     <span className="flex items-center gap-1">
-                      <Globe className="w-3 h-3 text-fruit-glow" />
-                      Island: {countryStr}
+                      <Globe className="w-3 h-3 text-emerald-600" />
+                      Location: {countryStr}
                     </span>
-                    <span className="text-[10px] font-bold text-wano-gold font-heading bg-wano-gold/5 border border-wano-gold/10 px-2 py-0.5 rounded">
+                    <span className="text-[10px] font-bold text-blue-600 font-sans bg-blue-600/5 border border-blue-600/10 px-2 py-0.5 rounded">
                       {res.answers.length} {res.answers.length === 1 ? "Answer" : "Answers"}
                     </span>
                   </div>
@@ -253,11 +248,11 @@ export default function FormResponsesPage() {
 
                 {/* Collapsible Details Area */}
                 {isExpanded && (
-                  <div className="border-t border-ocean-surface/30 bg-ocean-deep/30 px-6 py-5 space-y-4 animate-slide-down">
-                    <div className="flex items-center gap-1.5 pb-2 border-b border-ocean-surface/20">
-                      <Sparkles className="w-3.5 h-3.5 text-wano-gold animate-pulse" />
-                      <h5 className="text-[9px] font-bold uppercase tracking-wider text-wano-gold font-heading">
-                        Log Entry Answers Detail
+                  <div className="border-t border-slate-200/30 bg-slate-50/30 px-6 py-5 space-y-4 animate-slide-down">
+                    <div className="flex items-center gap-1.5 pb-2 border-b border-slate-200/20">
+                      <Sparkles className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
+                      <h5 className="text-[9px] font-bold uppercase tracking-wider text-blue-600 font-sans">
+                        Response details
                       </h5>
                     </div>
 
@@ -275,14 +270,14 @@ export default function FormResponsesPage() {
                         return (
                           <div
                             key={i}
-                            className="bg-ocean-mid/40 p-4 border border-ocean-surface/40 rounded-xl space-y-1.5"
+                            className="bg-white/40 p-4 border border-slate-200/40 rounded-xl space-y-1.5"
                           >
-                            <span className="text-[10px] font-bold uppercase tracking-wide text-wano-gold/80 font-heading block">
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-blue-600/80 font-sans block">
                               {answer.fieldLabel}
                             </span>
-                            <span className="text-xs text-wano-cream font-medium block">
+                            <span className="text-xs text-slate-800 font-medium block">
                               {renderValue || (
-                                <span className="italic text-wano-cream/30">Blank</span>
+                                <span className="italic text-slate-800/30">Blank</span>
                               )}
                             </span>
                           </div>
@@ -291,7 +286,7 @@ export default function FormResponsesPage() {
                     </div>
 
                     {/* Metadata summary */}
-                    <div className="pt-4 border-t border-ocean-surface/20 flex flex-col sm:flex-row items-center justify-between gap-2 text-[9px] font-mono text-wano-cream/30">
+                    <div className="pt-4 border-t border-slate-200/20 flex flex-col sm:flex-row items-center justify-between gap-2 text-[9px] font-mono text-slate-800/30">
                       <span>Response ID: {res.id}</span>
                       <span className="truncate max-w-sm">
                         User Agent: {res.metadata?.userAgent || "Unknown"}
@@ -307,25 +302,25 @@ export default function FormResponsesPage() {
 
       {/* Pagination controls */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-4 pt-6 border-t border-ocean-surface/10 select-none">
+        <div className="flex items-center justify-center gap-4 pt-6 border-t border-slate-200/10 select-none">
           <Button
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page === 1}
-            className="bg-ocean-mid border border-ocean-surface hover:bg-ocean-surface text-wano-cream disabled:opacity-30 rounded-xl p-2.5 h-10 w-10 flex items-center justify-center shrink-0"
+            className="bg-white border border-slate-200 hover:bg-slate-200 text-slate-800 disabled:opacity-30 rounded-xl p-2.5 h-10 w-10 flex items-center justify-center shrink-0"
           >
-            <ChevronLeft className="w-4 h-4 text-wano-gold" />
+            <ChevronLeft className="w-4 h-4 text-blue-600" />
           </Button>
 
-          <span className="text-xs font-bold font-heading text-wano-cream">
+          <span className="text-xs font-bold font-sans text-slate-800">
             Page {page} of {totalPages}
           </span>
 
           <Button
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             disabled={page === totalPages}
-            className="bg-ocean-mid border border-ocean-surface hover:bg-ocean-surface text-wano-cream disabled:opacity-30 rounded-xl p-2.5 h-10 w-10 flex items-center justify-center shrink-0"
+            className="bg-white border border-slate-200 hover:bg-slate-200 text-slate-800 disabled:opacity-30 rounded-xl p-2.5 h-10 w-10 flex items-center justify-center shrink-0"
           >
-            <ChevronRight className="w-4 h-4 text-wano-gold" />
+            <ChevronRight className="w-4 h-4 text-blue-600" />
           </Button>
         </div>
       )}

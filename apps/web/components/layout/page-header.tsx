@@ -14,16 +14,16 @@ export function PageHeader({ title, description, actions, className }: PageHeade
   return (
     <div
       className={cn(
-        "flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 mb-8 border-b border-ocean-surface/30",
+        "flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 mb-8 border-b border-slate-200/30",
         className,
       )}
     >
       <div>
-        <h1 className="font-heading text-3xl font-bold tracking-wide text-wano-cream flex flex-col gap-1.5 w-fit">
-          <span className="ink-brush-text">{title}</span>
+        <h1 className="font-sans text-3xl font-bold tracking-wide text-slate-800 flex flex-col gap-1.5 w-fit">
+          {title}
         </h1>
         {description && (
-          <p className="text-wano-cream/60 text-sm mt-2 max-w-2xl leading-relaxed font-light">
+          <p className="text-slate-800/60 text-sm mt-2 max-w-2xl leading-relaxed font-light">
             {description}
           </p>
         )}

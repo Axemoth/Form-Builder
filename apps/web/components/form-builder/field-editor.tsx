@@ -62,6 +62,14 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/(^-|-$)/g, "");
 
+  const uniqueOptionValue = (base: string, excludedIndex?: number) => {
+    const usedValues = new Set(options.filter((_, i) => i !== excludedIndex).map((o) => o.value));
+    let value = base || "option";
+    let suffix = 2;
+    while (usedValues.has(value)) value = `${base || "option"}-${suffix++}`;
+    return value;
+  };
+
   const handleFieldUpdate = (updates: Partial<typeof field>) => {
     onChange({
       ...field,
@@ -73,7 +81,7 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
     const nextOrder = options.length;
     const newOpt = {
       label: `Option ${nextOrder + 1}`,
-      value: `option-${nextOrder + 1}`,
+      value: uniqueOptionValue(`option-${nextOrder + 1}`),
       order: nextOrder,
     };
     const updated = [...options, newOpt];
@@ -95,7 +103,7 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
         return {
           ...opt,
           [key]: val,
-          value: key === "label" ? slugifyOptionValue(val) : val,
+          value: key === "label" ? uniqueOptionValue(slugifyOptionValue(val), index) : val,
         };
       }
       return opt;
@@ -107,13 +115,13 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
   const hasOptions = field.type === "single_select" || field.type === "multi_select";
 
   return (
-    <div className="p-5 bg-ocean-surface/30 rounded-xl border border-ocean-surface flex flex-col gap-5 mt-2 animate-scale-in">
+    <div className="p-5 bg-slate-200/30 rounded-xl border border-slate-200 flex flex-col gap-5 mt-2 animate-scale-in">
       {/* Configuration Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Label Config */}
         <div className="space-y-1.5">
-          <Label className="text-[10px] font-semibold uppercase tracking-wider text-wano-gold/80 font-heading">
-            Question Label <span className="text-wano-crimson font-black">*</span>
+          <Label className="text-[10px] font-semibold uppercase tracking-wider text-blue-600/80 font-sans">
+            Question Label <span className="text-blue-600 font-black">*</span>
           </Label>
           <Input
             value={label}
@@ -122,14 +130,14 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
               handleFieldUpdate({ label: e.target.value });
             }}
             placeholder="e.g. Rate your Swordsmanship skill"
-            className="bg-ocean-deep/60 border-ocean-surface text-wano-cream text-xs px-3 py-1.5 focus:border-wano-gold/30 rounded-lg"
+            className="bg-slate-50/60 border-slate-200 text-slate-800 text-xs px-3 py-1.5 focus:border-blue-600/30 rounded-lg"
           />
         </div>
 
         {/* Placeholder Config */}
         {field.type !== "rating" && field.type !== "date" && field.type !== "checkbox" && (
           <div className="space-y-1.5">
-            <Label className="text-[10px] font-semibold uppercase tracking-wider text-wano-gold/80 font-heading">
+            <Label className="text-[10px] font-semibold uppercase tracking-wider text-blue-600/80 font-sans">
               Placeholder Guide
             </Label>
             <Input
@@ -139,7 +147,7 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
                 handleFieldUpdate({ placeholder: e.target.value });
               }}
               placeholder="e.g. Enter a skill rating from 1 to 5"
-              className="bg-ocean-deep/60 border-ocean-surface text-wano-cream text-xs px-3 py-1.5 focus:border-wano-gold/30 rounded-lg"
+              className="bg-slate-50/60 border-slate-200 text-slate-800 text-xs px-3 py-1.5 focus:border-blue-600/30 rounded-lg"
             />
           </div>
         )}
@@ -147,9 +155,9 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
 
       {/* Options Builder (Dropdown types only) */}
       {hasOptions && (
-        <div className="space-y-2 border-t border-ocean-surface/40 pt-4">
+        <div className="space-y-2 border-t border-slate-200/40 pt-4">
           <div className="flex items-center justify-between mb-2">
-            <Label className="text-[10px] font-semibold uppercase tracking-wider text-wano-gold/80 font-heading">
+            <Label className="text-[10px] font-semibold uppercase tracking-wider text-blue-600/80 font-sans">
               Swirl Choices (Options)
             </Label>
             <Button
@@ -157,7 +165,7 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
               onClick={handleAddOption}
               variant="outline"
               size="sm"
-              className="border-wano-gold/20 hover:border-wano-gold text-[10px] text-wano-gold h-7 rounded-lg flex items-center gap-1 hover:bg-wano-gold/5"
+              className="border-blue-600/20 hover:border-blue-600 text-[10px] text-blue-600 h-7 rounded-lg flex items-center gap-1 hover:bg-blue-600/5"
             >
               <Plus className="w-3 h-3" />
               Add Option
@@ -171,14 +179,14 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
                   value={opt.label}
                   onChange={(e) => handleOptionChange(oIdx, "label", e.target.value)}
                   placeholder={`Option ${oIdx + 1}`}
-                  className="bg-ocean-deep/60 border-ocean-surface text-wano-cream text-xs px-3 py-1.5 focus:border-wano-gold/30 rounded-lg flex-1"
+                  className="bg-slate-50/60 border-slate-200 text-slate-800 text-xs px-3 py-1.5 focus:border-blue-600/30 rounded-lg flex-1"
                 />
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
                   onClick={() => handleRemoveOption(oIdx)}
-                  className="w-8 h-8 rounded-lg text-wano-crimson hover:bg-wano-crimson/10 border border-transparent hover:border-wano-crimson/20"
+                  className="w-8 h-8 rounded-lg text-blue-600 hover:bg-blue-600/10 border border-transparent hover:border-blue-600/20"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </Button>
@@ -186,7 +194,7 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
             ))}
 
             {options.length === 0 && (
-              <p className="text-[11px] text-wano-cream/40 italic">
+              <p className="text-[11px] text-slate-800/40 italic">
                 No options formulated. Tap "Add Option" to formulate select paths.
               </p>
             )}
@@ -195,7 +203,7 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
       )}
 
       {/* Row: Field Constraints (Required, Delete) */}
-      <div className="flex items-center justify-between border-t border-ocean-surface/40 pt-4 mt-2">
+      <div className="flex items-center justify-between border-t border-slate-200/40 pt-4 mt-2">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
             <Checkbox
@@ -206,11 +214,11 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
                 setRequired(req);
                 handleFieldUpdate({ required: req });
               }}
-              className="border-ocean-surface data-[state=checked]:bg-wano-crimson"
+              className="border-slate-200 data-[state=checked]:bg-blue-600"
             />
             <Label
               htmlFor={`required-${field.id || field.clientId || field.order}`}
-              className="text-xs text-wano-cream/70 select-none cursor-pointer"
+              className="text-xs text-slate-800/70 select-none cursor-pointer"
             >
               Required Response
             </Label>
@@ -222,7 +230,7 @@ export function FieldEditor({ field, onChange, onDelete }: FieldEditorProps) {
           onClick={onDelete}
           variant="ghost"
           size="sm"
-          className="text-wano-crimson hover:bg-wano-crimson/10 hover:text-wano-crimson-light rounded-lg flex items-center gap-1 text-xs"
+          className="text-blue-600 hover:bg-blue-600/10 hover:text-blue-700 rounded-lg flex items-center gap-1 text-xs"
         >
           <Trash2 className="w-3.5 h-3.5" />
           Vaporize Field

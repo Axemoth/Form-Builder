@@ -58,13 +58,11 @@ export function VerificationBanner() {
         </div>
         <div className="space-y-1 text-left">
           <h4 className="font-heading text-sm font-bold text-wano-cream tracking-wide flex items-center gap-1.5">
-            Navigator Logs Unverified!
+            Verify your email
             <Sparkles className="w-3.5 h-3.5 text-wano-gold animate-pulse" />
           </h4>
           <p className="text-xs text-wano-cream/65 leading-relaxed max-w-xl">
-            Your pirate coordinates are not verified yet. To unlock complete platform navigation
-            rights (such as publishing surveys and downloading visual response statistics), please
-            confirm the link dispatched to{" "}
+            Open the verification link we sent to{" "}
             <strong className="text-wano-gold">{userProfile.email}</strong>.
           </p>
         </div>

@@ -1,230 +1,421 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { Button as SdkButton } from "@ui-sdk/react/button";
+import { Input as SdkInput } from "@ui-sdk/react/input";
+import {
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from "@ui-sdk/react/segmented-control";
+import {
+  ArrowDownLeft,
+  ArrowUp,
+  ChartNoAxesColumnIncreasing,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Files,
+  FileUp,
+  FolderOpen,
+  Radio,
+  Search,
+  Sparkles,
+  Workflow,
+} from "lucide-react";
+import { AI_PROMPT_LIMIT } from "@repo/trpc/shared/ai";
 import { trpc } from "~/trpc/client";
-import { PageHeader } from "~/components/layout/page-header";
-import { StatsCard } from "~/components/dashboard/stats-card";
 import { FormCard } from "~/components/dashboard/form-card";
 import { CreateFormDialog } from "~/components/dashboard/create-form-dialog";
+import { SourceCompilerDialog } from "~/components/form-builder/source-compiler-dialog";
 import { VerificationBanner } from "~/components/dashboard/verification-banner";
-import {
-  Anchor,
-  Compass,
-  Plus,
-  Loader2,
-  FolderOpen,
-  TrendingUp,
-  Map,
-  Search,
-  Archive,
-  ShieldAlert,
-  Lock,
-} from "lucide-react";
-import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
-import { cn } from "~/lib/utils";
+import { LoadingState } from "~/components/layout/loading-state";
+
+const filters = [
+  { id: "all", label: "All forms" },
+  { id: "published", label: "Published" },
+  { id: "draft", label: "Draft" },
+  { id: "unpublished", label: "Closed" },
+  { id: "archived", label: "Archived" },
+] as const;
+type Filter = (typeof filters)[number]["id"];
+const pageSize = 12;
 
 export default function DashboardPage() {
   const searchParams = useSearchParams();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isSourceOpen, setIsSourceOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [viewMode, setViewMode] = useState<"active" | "archived">("active");
-  const [preSelectedTheme, setPreSelectedTheme] = useState<string | undefined>(undefined);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [page, setPage] = useState(1);
+  const [prompt, setPrompt] = useState("");
+  const [creationPrompt, setCreationPrompt] = useState<string>();
+  const [startInAiStudio, setStartInAiStudio] = useState(false);
+  const [theme, setTheme] = useState<string>();
+  const [design, setDesign] = useState<string>();
 
   useEffect(() => {
-    const createParam = searchParams.get("create");
-    const themeParam = searchParams.get("theme");
-    if (createParam === "true") {
-      setIsCreateOpen(true);
-      if (themeParam) {
-        setPreSelectedTheme(themeParam);
-      }
-    }
+    if (searchParams.get("create") !== "true") return;
+    setTheme(searchParams.get("theme") || undefined);
+    setDesign(searchParams.get("design") || undefined);
+    setStartInAiStudio(searchParams.get("ai") === "true");
+    setIsCreateOpen(true);
   }, [searchParams]);
 
-  // Fetch the creator's own forms using tRPC!
-  const { data, isLoading, refetch } = trpc.form.getUserForms.useQuery({
-    search: search || undefined,
-    filter: viewMode,
-    page: 1,
-    limit: 50,
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setPage(1);
+      setQuery(search.trim());
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const library = trpc.form.getUserForms.useQuery(
+    {
+      search: query || undefined,
+      filter: filter === "archived" ? "archived" : "active",
+      status: filter === "archived" || filter === "all" ? undefined : filter,
+      page,
+      limit: pageSize,
+    },
+    { staleTime: 0 },
+  );
+  const overview = trpc.form.getWorkspaceOverview.useQuery(undefined, { staleTime: 0 });
+  const activity = trpc.form.getRecentNotifications.useQuery(undefined, {
+    refetchOnMount: "always",
   });
+  const forms = library.data?.forms ?? [];
+  const pages = Math.max(1, Math.ceil((library.data?.total ?? 0) / pageSize));
+  useEffect(() => {
+    if (library.data && page > pages) setPage(pages);
+  }, [library.data, page, pages]);
+  const metrics = [
+    {
+      title: "Forms",
+      icon: Files,
+      value: overview.data?.forms,
+      description: "Active in your workspace",
+    },
+    {
+      title: "Responses",
+      icon: ChartNoAxesColumnIncreasing,
+      value: overview.data?.responses,
+      description: "Across active forms",
+    },
+    { title: "Published", icon: Radio, value: overview.data?.published, description: "Live forms" },
+  ];
 
-  const forms = data?.forms || [];
-  const totalForms = data?.total || 0;
-
-  // Calculate actual user statistics dynamically from active/archived data
-  const totalResponses = forms.reduce((acc, form) => acc + form.responseCount, 0);
-
-  // Card 3 Value: count of published forms (active) or draft forms (archived)
-  const card3Value =
-    viewMode === "active"
-      ? forms.filter((f) => f.status === "published").length
-      : forms.filter((f) => f.status === "draft").length;
-
-  // Card 4 Value: active routes ratio (active) or closed islands ratio (archived)
-  const card4Value =
-    viewMode === "active"
-      ? totalForms > 0
-        ? `${Math.round((forms.filter((f) => f.status === "published").length / totalForms) * 100)}%`
-        : "0%"
-      : totalForms > 0
-        ? `${Math.round((forms.filter((f) => f.status === "unpublished").length / totalForms) * 100)}%`
-        : "0%";
+  function openCreate(brief?: string) {
+    setCreationPrompt(brief);
+    setStartInAiStudio(Boolean(brief));
+    setTheme(undefined);
+    setDesign(undefined);
+    setIsCreateOpen(true);
+  }
 
   return (
-    <div className="space-y-8">
-      {/* Page Header */}
-      <PageHeader
-        title="Captain's Cabin"
-        description="Navigate your drafted courses, chart new locations, and verify treasures discovered across the seas."
-        actions={
-          <Button
-            onClick={() => setIsCreateOpen(true)}
-            className="btn-crimson rounded-xl px-5 py-3 font-bold flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            Chart New Island
-          </Button>
-        }
-      />
+    <div className="workspace-dashboard">
+      <header className="console-heading">
+        <div>
+          <h1>Form workspace</h1>
+          <p>Monitor published forms and pick up where you left off.</p>
+        </div>
+        <Link className="console-button" href="/demo">
+          <ExternalLink size={15} /> View example form
+        </Link>
+      </header>
 
-      {/* Verification Banner HUD */}
       <VerificationBanner />
 
-      {/* Stats Cards Section */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <StatsCard
-          title={viewMode === "active" ? "Total Active Forms" : "Total Archived Forms"}
-          value={isLoading ? "..." : totalForms}
-          icon={viewMode === "active" ? Map : Archive}
-          description={
-            viewMode === "active" ? "Charted Active Islands" : "Archived/Preserved Islands"
-          }
-        />
-        <StatsCard
-          title={viewMode === "active" ? "Total Answers Collected" : "Archived Answers Preserved"}
-          value={isLoading ? "..." : totalResponses}
-          icon={viewMode === "active" ? Anchor : ShieldAlert}
-          description={
-            viewMode === "active" ? "Active Treasures Discovered" : "Treasures Locked in Vault"
-          }
-        />
-        <StatsCard
-          title={viewMode === "active" ? "Published Forms Live" : "Draft Archived Forms"}
-          value={isLoading ? "..." : card3Value}
-          icon={viewMode === "active" ? Compass : FolderOpen}
-          description={viewMode === "active" ? "Active Sea Routes" : "Unpublished Archived Copies"}
-        />
-        <StatsCard
-          title={viewMode === "active" ? "Percentage of Active Routes" : "Closed Islands Ratio"}
-          value={isLoading ? "..." : card4Value}
-          icon={viewMode === "active" ? TrendingUp : Lock}
-          description={viewMode === "active" ? "Log Success Rate" : "Anchored Forms Percentage"}
-        />
-      </div>
-
-      {/* View Tabs */}
-      <div className="flex border-b border-ocean-surface/20 pb-1 gap-6 mt-6">
-        <button
-          onClick={() => setViewMode("active")}
-          className={cn(
-            "pb-3 text-sm font-bold tracking-wide relative transition-colors duration-300 font-heading",
-            viewMode === "active" ? "text-wano-gold" : "text-wano-cream/40 hover:text-wano-cream",
-          )}
-        >
-          Active Routes
-          {viewMode === "active" && (
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-wano-gold rounded-full" />
-          )}
-        </button>
-        <button
-          onClick={() => setViewMode("archived")}
-          className={cn(
-            "pb-3 text-sm font-bold tracking-wide relative transition-colors duration-300 font-heading",
-            viewMode === "archived" ? "text-wano-gold" : "text-wano-cream/40 hover:text-wano-cream",
-          )}
-        >
-          Archived Islands
-          {viewMode === "archived" && (
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-wano-gold rounded-full" />
-          )}
-        </button>
-      </div>
-
-      {/* Filter / Search Tool bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-10 p-4 bg-ocean-mid/40 rounded-2xl border border-ocean-surface/30">
-        <div className="relative w-full sm:w-80">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-wano-cream/40" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search charted islands..."
-            className="bg-ocean-deep/80 border-ocean-surface text-wano-cream pl-9 pr-4 py-2 rounded-xl focus:border-wano-gold/40 focus:ring-0 text-sm w-full"
-          />
-        </div>
-        <div className="flex items-center gap-2 self-end sm:self-auto text-xs text-wano-cream/40">
-          <span>Sort course:</span>
-          <span className="text-wano-gold font-semibold cursor-pointer hover:underline font-heading">
-            Latest charted
-          </span>
-        </div>
-      </div>
-
-      {/* Islands / Cards Grid */}
-      {isLoading ? (
-        <div className="flex flex-col items-center justify-center py-20 text-wano-cream/40 gap-4">
-          <Loader2 className="w-10 h-10 animate-spin text-wano-gold" />
-          <p className="text-sm font-heading">Consulting navigation charts...</p>
-        </div>
-      ) : forms.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {forms.map((form) => (
-            <FormCard
-              key={form.id}
-              form={{
-                id: form.id,
-                title: form.title,
-                description: form.description,
-                slug: form.slug,
-                status: form.status,
-                expiresAt: form.expiresAt || null,
-                passwordHash: form.passwordHash,
-                isArchived: form.isArchived,
-              }}
-              responseCount={form.responseCount}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="flex flex-col items-center justify-center py-20 bg-ocean-mid/20 rounded-2xl border-2 border-dashed border-ocean-surface/40 p-8 text-center max-w-xl mx-auto">
-          <div className="w-16 h-16 rounded-full bg-ocean-surface/50 border border-wano-gold/15 flex items-center justify-center text-wano-gold mb-6">
-            <FolderOpen className="w-7 h-7" />
-          </div>
-          <h3 className="font-heading text-lg font-bold text-wano-cream mb-2">
-            No Islands Charted
-          </h3>
-          <p className="text-xs text-wano-cream/50 leading-relaxed mb-6">
-            Your maps are currently blank. Choose a destination, navigate the course, and start
-            charting your first survey island on the Grand Line.
-          </p>
-          <Button
-            onClick={() => setIsCreateOpen(true)}
-            className="btn-crimson rounded-xl px-5 py-2.5 font-bold flex items-center gap-2 text-xs"
-          >
-            <Plus className="w-4 h-4" />
-            Chart New Island
-          </Button>
-        </div>
+      <section
+        className="console-metrics"
+        aria-label="Workspace overview"
+        aria-busy={overview.isLoading}
+      >
+        {metrics.map(({ icon: Icon, title, value, description }) => (
+          <article key={title} className="console-metric">
+            <span>
+              <Icon size={15} aria-hidden="true" />
+              {title}
+            </span>
+            {overview.isLoading ? (
+              <span
+                className="console-skeleton console-metric-skeleton"
+                aria-label={`Loading ${title.toLowerCase()}`}
+              />
+            ) : (
+              <strong>{typeof value === "number" ? value.toLocaleString() : "—"}</strong>
+            )}
+            <p>{description}</p>
+          </article>
+        ))}
+      </section>
+      {overview.isError && (
+        <p className="console-inline-error" role="alert">
+          Workspace totals couldn’t load.{" "}
+          <button type="button" onClick={() => void overview.refetch()}>
+            Try again
+          </button>
+        </p>
       )}
 
-      {/* Create Dialog Mount */}
+      <div className="console-dashboard-grid">
+        <section className="console-panel console-library" aria-labelledby="library-title">
+          <div className="console-panel-heading">
+            <h2 id="library-title">Form library</h2>
+            <label className="console-search">
+              <Search size={16} aria-hidden="true" />
+              <SdkInput
+                type="search"
+                aria-label="Search forms"
+                placeholder="Search forms"
+                value={search}
+                onValueChange={setSearch}
+              />
+            </label>
+          </div>
+          <SegmentedControl
+            className="console-filters"
+            aria-label="Filter forms"
+            value={filter}
+            onValueChange={(next) => {
+              if (next === null) return;
+              setFilter(next as Filter);
+              setPage(1);
+            }}
+          >
+            <SegmentedControlIndicator className="console-filter-indicator" />
+            {filters.map(({ id, label }) => (
+              <SegmentedControlItem key={id} value={id}>
+                {label}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+          <div className="console-table-wrap" aria-busy={library.isLoading}>
+            <table className="console-form-table">
+              <thead>
+                <tr>
+                  <th scope="col">Form name</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Responses</th>
+                  <th scope="col" className="console-date-column">
+                    Created
+                  </th>
+                  <th scope="col">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {library.isLoading
+                  ? Array.from({ length: 4 }, (_, index) => (
+                      <tr key={index} aria-hidden="true">
+                        <td>
+                          <span className="console-skeleton console-row-skeleton" />
+                        </td>
+                        <td>
+                          <span className="console-skeleton" />
+                        </td>
+                        <td>
+                          <span className="console-skeleton" />
+                        </td>
+                        <td className="console-date-column">
+                          <span className="console-skeleton" />
+                        </td>
+                        <td />
+                      </tr>
+                    ))
+                  : forms.map((form) => (
+                      <FormCard key={form.id} form={form} responseCount={form.responseCount} />
+                    ))}
+              </tbody>
+            </table>
+            {library.isLoading && (
+              <span className="sr-only" role="status">
+                Loading forms…
+              </span>
+            )}
+            {library.isError && (
+              <div className="console-empty" role="alert">
+                <h3>Couldn’t load forms</h3>
+                <p>Try again to refresh your form library.</p>
+                <button
+                  type="button"
+                  className="console-button"
+                  onClick={() => void library.refetch()}
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+            {!library.isLoading && !library.isError && forms.length === 0 && (
+              <div className="console-empty">
+                <FolderOpen size={26} aria-hidden="true" />
+                <h3>
+                  {query
+                    ? "No matching forms"
+                    : filter === "archived"
+                      ? "No archived forms"
+                      : filter !== "all"
+                        ? "No forms with this status"
+                        : "Create your first form"}
+                </h3>
+                <p>
+                  {query
+                    ? "Try a different search."
+                    : filter === "archived"
+                      ? "Forms you archive will appear here."
+                      : filter === "all"
+                        ? "Start with your own questions or describe your form to AI."
+                        : "Choose another filter to see more forms."}
+                </p>
+                {!query && filter === "all" && (
+                  <button
+                    type="button"
+                    className="console-button console-primary"
+                    onClick={() => openCreate()}
+                  >
+                    Create form
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {pages > 1 && !library.isLoading && !library.isError && (
+            <div className="console-pagination" aria-label="Form library pagination">
+              <span>
+                Page {page} of {pages}
+              </span>
+              <button
+                type="button"
+                className="console-button"
+                aria-label="Previous page"
+                disabled={page <= 1}
+                onClick={() => setPage((current) => current - 1)}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                className="console-button"
+                aria-label="Next page"
+                disabled={page >= pages}
+                onClick={() => setPage((current) => current + 1)}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          )}
+        </section>
+
+        <aside className="console-dashboard-aside">
+          <section className="console-panel console-create" aria-labelledby="dashboard-ai-title">
+            <span className="console-icon">
+              <Sparkles size={17} aria-hidden="true" />
+            </span>
+            <h2 id="dashboard-ai-title">Create a form with AI</h2>
+            <p>Describe the questions, audience, and look you want.</p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (prompt.trim()) openCreate(prompt.trim());
+              }}
+            >
+              <SdkInput
+                aria-label="Describe your form"
+                placeholder="A signup form for our next workshop…"
+                value={prompt}
+                maxLength={AI_PROMPT_LIMIT}
+                onValueChange={setPrompt}
+                required
+              />
+              <SdkButton
+                className="console-button console-primary"
+                type="submit"
+                aria-label="Draft form"
+                title="Draft form"
+                disabled={!prompt.trim()}
+              >
+                <ArrowUp size={18} />
+              </SdkButton>
+            </form>
+            <div className="r2-dashboard-quicklinks">
+              <Link href="/dashboard/suites" className="r2-quicklink-btn">
+                <Workflow size={14} aria-hidden="true" />
+                Create linked forms
+              </Link>
+              <button
+                type="button"
+                className="r2-quicklink-btn"
+                onClick={() => setIsSourceOpen(true)}
+              >
+                <FileUp size={14} aria-hidden="true" />
+                Import questions
+              </button>
+            </div>
+          </section>
+
+          <section
+            className="console-panel console-activity"
+            aria-labelledby="dashboard-activity-title"
+          >
+            <h2 id="dashboard-activity-title">Recent activity</h2>
+            {activity.isLoading ? (
+              <LoadingState label="Loading activity…" compact />
+            ) : activity.isError ? (
+              <p className="console-inline-error" role="alert">
+                Activity couldn’t load.{" "}
+                <button type="button" onClick={() => void activity.refetch()}>
+                  Try again
+                </button>
+              </p>
+            ) : activity.data?.length ? (
+              <ul>
+                {activity.data.slice(0, 5).map((item) => (
+                  <li key={item.responseId}>
+                    <Link href={`/dashboard/forms/${item.formId}/responses`}>
+                      <span className="console-icon">
+                        <ArrowDownLeft size={15} aria-hidden="true" />
+                      </span>
+                      <span>
+                        <strong>New response</strong>
+                        <small>{item.formTitle}</small>
+                      </span>
+                      <time dateTime={new Date(item.submittedAt).toISOString()}>
+                        {new Date(item.submittedAt).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </time>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>New responses will appear here.</p>
+            )}
+          </section>
+        </aside>
+      </div>
+
       <CreateFormDialog
         open={isCreateOpen}
-        onOpenChange={setIsCreateOpen}
-        defaultThemeName={preSelectedTheme}
+        onOpenChange={(open) => {
+          setIsCreateOpen(open);
+          if (!open) {
+            setCreationPrompt(undefined);
+            setStartInAiStudio(false);
+          }
+        }}
+        defaultThemeName={theme}
+        defaultDesignTemplate={design}
+        aiPrompt={creationPrompt}
+        openInAiStudio={startInAiStudio}
       />
+      <SourceCompilerDialog open={isSourceOpen} onOpenChange={setIsSourceOpen} />
     </div>
   );
 }

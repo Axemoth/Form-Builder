@@ -1,22 +1,22 @@
 import * as trpcExpress from "@trpc/server/adapters/express";
-import * as express from "express";
+import type { IncomingHttpHeaders } from "node:http";
+
+export interface Context {
+  req: {
+    headers: IncomingHttpHeaders;
+    socket: { remoteAddress?: string };
+  };
+  token: string | null;
+}
 
 export async function createContext({
   req,
-  res,
-}: trpcExpress.CreateExpressContextOptions): Promise<{
-  req: express.Request;
-  res: express.Response;
-  token: string | null;
-}> {
+}: trpcExpress.CreateExpressContextOptions): Promise<Context> {
   const authHeader = req.headers.authorization;
   const token = authHeader?.startsWith("Bearer ") ? authHeader.substring(7) : null;
 
   return {
     req,
-    res,
     token,
   };
 }
-
-export type Context = Awaited<ReturnType<typeof createContext>>;

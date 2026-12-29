@@ -185,12 +185,12 @@ export function FieldList({ fields, onFieldsChange }: FieldListProps) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between mb-4 border-b border-ocean-surface/30 pb-3">
-        <h3 className="font-heading text-sm uppercase tracking-wider text-wano-gold font-bold flex items-center gap-1.5">
+      <div className="flex items-center justify-between mb-4 border-b border-slate-200/30 pb-3">
+        <h3 className="font-sans text-sm uppercase tracking-wider text-blue-600 font-bold flex items-center gap-1.5">
           <Compass className="w-4 h-4" />
           Form Fields ({fields.length})
         </h3>
-        <span className="text-[10px] text-wano-cream/40 font-mono">Drag to reorder</span>
+        <span className="text-[10px] text-slate-800/40 font-mono">Use arrows to reorder</span>
       </div>
 
       {/* Field Cards render loops */}
@@ -204,8 +204,8 @@ export function FieldList({ fields, onFieldsChange }: FieldListProps) {
             <div
               key={fieldKey}
               className={cn(
-                "rounded-xl border transition-all duration-300 p-3 bg-ocean-mid/60 border-ocean-surface/60 shadow-md",
-                isExpanded && "border-wano-gold/30 bg-ocean-mid/90",
+                "rounded-xl border transition-all duration-300 p-3 bg-white/60 border-slate-200/60 shadow-md",
+                isExpanded && "border-blue-600/30 bg-white/90",
               )}
             >
               {/* Row Header */}
@@ -217,15 +217,15 @@ export function FieldList({ fields, onFieldsChange }: FieldListProps) {
                 >
                   <FieldTypeIcon type={field.type} />
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold text-wano-cream leading-tight truncate">
+                    <div className="text-xs font-semibold text-slate-800 leading-tight truncate">
                       {field.label || "Configure query label..."}
                     </div>
-                    <div className="text-[9px] text-wano-cream/40 font-mono mt-0.5 uppercase tracking-wide flex items-center gap-1.5">
+                    <div className="text-[9px] text-slate-800/40 font-mono mt-0.5 uppercase tracking-wide flex items-center gap-1.5">
                       <span>{field.type.replace("_", " ")}</span>
                       {fieldTypeMeta && (
                         <>
                           <span>•</span>
-                          <span className="text-wano-gold/80">{fieldTypeMeta.secondary}</span>
+                          <span className="text-blue-600/80">{fieldTypeMeta.secondary}</span>
                         </>
                       )}
                     </div>
@@ -240,7 +240,7 @@ export function FieldList({ fields, onFieldsChange }: FieldListProps) {
                     size="icon"
                     disabled={idx === 0}
                     onClick={() => handleMove(idx, "up")}
-                    className="w-7 h-7 rounded-lg text-wano-cream/40 hover:text-wano-gold hover:bg-ocean-surface disabled:opacity-20"
+                    className="w-7 h-7 rounded-lg text-slate-800/40 hover:text-blue-600 hover:bg-slate-200 disabled:opacity-20"
                   >
                     <ChevronUp className="w-4 h-4" />
                   </Button>
@@ -250,22 +250,22 @@ export function FieldList({ fields, onFieldsChange }: FieldListProps) {
                     size="icon"
                     disabled={idx === fields.length - 1}
                     onClick={() => handleMove(idx, "down")}
-                    className="w-7 h-7 rounded-lg text-wano-cream/40 hover:text-wano-gold hover:bg-ocean-surface disabled:opacity-20"
+                    className="w-7 h-7 rounded-lg text-slate-800/40 hover:text-blue-600 hover:bg-slate-200 disabled:opacity-20"
                   >
                     <ChevronDown className="w-4 h-4" />
                   </Button>
-                  <div className="h-4 w-[1px] bg-ocean-surface/60 mx-1" />
+                  <div className="h-4 w-[1px] bg-slate-200/60 mx-1" />
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     onClick={() => setExpandedFieldKey(isExpanded ? null : fieldKey)}
-                    className="w-7 h-7 rounded-lg text-wano-cream/40 hover:text-wano-cream hover:bg-ocean-surface"
+                    className="w-7 h-7 rounded-lg text-slate-800/40 hover:text-slate-800 hover:bg-slate-200"
                   >
                     <ChevronRight
                       className={cn(
                         "w-4 h-4 transition-transform duration-300",
-                        isExpanded && "rotate-90 text-wano-gold",
+                        isExpanded && "rotate-90 text-blue-600",
                       )}
                     />
                   </Button>
@@ -285,9 +285,9 @@ export function FieldList({ fields, onFieldsChange }: FieldListProps) {
         })}
 
         {fields.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-16 bg-ocean-mid/10 rounded-xl border border-dashed border-ocean-surface/50 p-6 text-center">
-            <HelpCircle className="w-8 h-8 text-wano-cream/30 mb-3" />
-            <p className="text-xs text-wano-cream/50 leading-relaxed max-w-[240px]">
+          <div className="flex flex-col items-center justify-center py-16 bg-white/10 rounded-xl border border-dashed border-slate-200/50 p-6 text-center">
+            <HelpCircle className="w-8 h-8 text-slate-800/30 mb-3" />
+            <p className="text-xs text-slate-800/50 leading-relaxed max-w-[240px]">
               No fields added yet. Add your first question field using the button below.
             </p>
           </div>
@@ -298,32 +298,32 @@ export function FieldList({ fields, onFieldsChange }: FieldListProps) {
       <div className="pt-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button className="w-full btn-crimson rounded-xl py-6 font-semibold flex items-center justify-center gap-2 text-xs shadow-md">
+            <Button className="w-full workspace-primary rounded-xl py-6 font-semibold flex items-center justify-center gap-2 text-xs shadow-md">
               <Plus className="w-4 h-4" />
               Add a New Field
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="center"
-            className="w-[280px] max-h-[350px] overflow-y-auto glass-panel border-ocean-surface text-wano-cream p-1.5 space-y-0.5 axe-scrollbar z-50"
+            className="professional-ui w-[280px] max-h-[350px] overflow-y-auto workspace-panel border-slate-200 text-slate-800 p-1.5 space-y-0.5 axe-scrollbar z-50"
           >
             {FIELD_TYPES.map((type) => (
               <DropdownMenuItem
                 key={type.type}
                 onClick={() => handleAddField(type.type)}
-                className="flex items-center gap-3 p-2 rounded-lg cursor-pointer hover:bg-ocean-surface/60"
+                className="flex items-center gap-3 p-2 rounded-lg cursor-pointer hover:bg-slate-200/60"
               >
                 <FieldTypeIcon type={type.type} className="w-7 h-7" />
                 <div className="text-left min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-wano-cream truncate">
+                    <span className="text-[11px] font-bold text-slate-800 truncate">
                       {type.name}
                     </span>
-                    <span className="text-[8px] font-mono text-wano-gold/80 px-1 py-0.5 bg-wano-gold/10 border border-wano-gold/20 rounded shrink-0">
+                    <span className="text-[8px] font-mono text-blue-600/80 px-1 py-0.5 bg-blue-600/10 border border-blue-600/20 rounded shrink-0">
                       {type.secondary}
                     </span>
                   </div>
-                  <div className="text-[9px] text-wano-cream/40 truncate leading-none mt-1">
+                  <div className="text-[9px] text-slate-800/40 truncate leading-none mt-1">
                     {type.desc}
                   </div>
                 </div>

@@ -1,0 +1,287 @@
+/* Website appearance is independent of respondent form designs. */
+.dark body[data-interface="workspace"],
+.dark .professional-ui {
+  --ui-ink: #e7edf7;
+  --ui-muted: #aab9cf;
+  --ui-link: #9cb6ff;
+  --ui-surface: #132139;
+  --ui-soft: #192a44;
+  --ui-tint: #1b2d4b;
+  --ui-border: #334561;
+  --ui-success: #a0ddbc;
+  --ui-danger: #ffb4bd;
+  --ui-warning: #e7ca91;
+  --background: #0b1424;
+  --foreground: #e7edf7;
+  --card: #132139;
+  --card-foreground: #e7edf7;
+  --popover: #132139;
+  --popover-foreground: #e7edf7;
+  --primary: #8babff;
+  --primary-foreground: #0b1424;
+  --secondary: #192a44;
+  --secondary-foreground: #e7edf7;
+  --muted: #192a44;
+  --muted-foreground: #aab9cf;
+  --accent: #243956;
+  --accent-foreground: #b7caff;
+  --border: #334561;
+  --input: #334561;
+  --ring: #9cb6ff;
+  --sidebar: #101d32;
+  --sidebar-foreground: #c1cee0;
+  --sidebar-primary: #8babff;
+  --sidebar-primary-foreground: #0b1424;
+  --sidebar-accent: #243956;
+  --sidebar-accent-foreground: #c4d3ff;
+  --sidebar-border: #334561;
+  --sidebar-ring: #9cb6ff;
+  /* Portaled menus are themselves the scope root, so descendant utility
+     overrides cannot fix a hard-coded foreground on the menu container. */
+  color: var(--foreground);
+  color-scheme: dark;
+}
+.dark .professional-ui[data-slot="dropdown-menu-content"] {
+  border-color: var(--border);
+}
+.dark
+  .professional-ui[data-slot="dropdown-menu-content"]
+  :is(.text-emerald-600, .text-emerald-400) {
+  color: var(--ui-success);
+}
+.dark .professional-ui[data-slot="dropdown-menu-content"] .text-indigo-500 {
+  color: var(--ui-link);
+}
+.dark body[data-interface="workspace"],
+.dark .marketing-site {
+  background: #0b1424;
+  color: #e7edf7;
+}
+.theme-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--foreground);
+  flex-shrink: 0;
+}
+.theme-switcher select {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  max-width: 75px;
+  cursor: pointer;
+}
+.theme-switcher select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.theme-switcher option {
+  background: var(--card);
+  color: var(--foreground);
+}
+.auth-theme-switcher {
+  position: absolute;
+  top: 22px;
+  right: 24px;
+  z-index: 2;
+}
+
+/* Legacy workspace utilities use explicit slate colours. Keep the form canvas
+   excluded so a website preference never rewrites the selected respondent theme. */
+.dark
+  .professional-ui
+  :is([class~="bg-white"], [class*="bg-white/"]):not(
+    .professional-form,
+    .professional-form *,
+    [data-wano-preview],
+    [data-wano-preview] *
+  ) {
+  background-color: var(--ui-surface);
+}
+.dark
+  .professional-ui
+  :is([class~="bg-slate-50"], [class*="bg-slate-50/"]):not(
+    .professional-form,
+    .professional-form *,
+    [data-wano-preview],
+    [data-wano-preview] *
+  ) {
+  background-color: var(--background);
+}
+.dark
+  .professional-ui
+  :is(
+    [class~="bg-slate-100"],
+    [class~="bg-slate-200"],
+    [class^="bg-slate-100/"],
+    [class*=" bg-slate-100/"],
+    [class^="bg-slate-200/"],
+    [class*=" bg-slate-200/"]
+  ):not(.professional-form, .professional-form *, [data-wano-preview], [data-wano-preview] *) {
+  background-color: var(--ui-soft);
+}
+.dark
+  .professional-ui
+  :is(
+    [class*="text-slate-800"],
+    [class*="text-slate-900"],
+    [class*="text-slate-950"],
+    [class*="text-slate-700"]
+  ):not(.professional-form, .professional-form *, [data-wano-preview], [data-wano-preview] *) {
+  color: var(--ui-ink);
+}
+.dark
+  .professional-ui
+  :is(
+    [class*="text-slate-800/"],
+    [class*="text-slate-500"],
+    [class*="text-slate-600"],
+    [class*="text-slate-400"]
+  ):not(.professional-form, .professional-form *, [data-wano-preview], [data-wano-preview] *) {
+  color: var(--ui-muted);
+}
+.dark
+  .professional-ui
+  :is([class*="border-slate-"], [class*="divide-slate-"]):not(
+    .professional-form,
+    .professional-form *,
+    [data-wano-preview],
+    [data-wano-preview] *
+  ) {
+  border-color: var(--ui-border);
+}
+.dark
+  .professional-ui
+  :is(
+    [class~="text-blue-600"],
+    [class~="text-blue-700"],
+    [class^="text-blue-600/"],
+    [class*=" text-blue-600/"]
+  ):not(
+    .professional-form,
+    .professional-form *,
+    [data-wano-preview],
+    [data-wano-preview] *,
+    .workspace-primary *
+  ) {
+  color: var(--ui-link);
+}
+.dark
+  .professional-ui
+  [class*="hover:bg-slate-200"]:hover:not(.professional-form *, [data-wano-preview] *) {
+  background-color: var(--ui-soft);
+}
+.dark
+  .professional-ui
+  [class*="hover:text-blue-600"]:hover:not(.professional-form *, [data-wano-preview] *) {
+  color: var(--ui-link);
+}
+.dark .professional-ui .bg-blue-50 {
+  background-color: var(--ui-tint);
+}
+/* The marketing illustration represents an authored light form. */
+.product-preview {
+  background: #ffffff;
+  color: #17243b;
+  border-radius: 0 0 11px 11px;
+}
+.product-preview h2 {
+  color: #17243b;
+}
+.product-preview .professional-eyebrow,
+.product-preview .preview-step > span,
+.product-preview .preview-side-footer {
+  color: #62758f;
+}
+.dark .professional-ui input:not(.professional-form *, [data-wano-preview] *)::placeholder,
+.dark .professional-ui textarea:not(.professional-form *, [data-wano-preview] *)::placeholder {
+  color: #8598b5;
+}
+.dark .professional-ui .workspace-primary,
+.dark .professional-ui .workspace-primary * {
+  color: white;
+}
+.dark .professional-ui .text-gradient-gold {
+  -webkit-text-fill-color: var(--ui-ink);
+}
+.dark .workspace-shell [data-sidebar="sidebar"] {
+  background: #101d32;
+}
+.dark .site-button-dark {
+  background: #dce7fc;
+  color: #14233c !important;
+}
+.dark .ai-studio .ai-error {
+  background: #3a2232;
+  border-color: #744256;
+  color: #ffbbc6;
+}
+.dark .ai-studio .ai-notice,
+.dark .studio-dirty-note {
+  background: #332d22;
+  border-color: #655337;
+  color: #e7ca91;
+}
+.dark .workspace-status-note {
+  background: #192a44;
+  border-color: #334561;
+  color: #b1c3df;
+}
+.dark .status-published {
+  background: #17362d;
+  color: #a0ddbc;
+}
+.dark .studio-save-actions button[data-save-state="saved"] {
+  background: #17362d;
+  border-color: #305b49;
+  color: #a0ddbc;
+}
+@media (max-width: 640px) {
+  .marketing-nav {
+    padding: 0 4%;
+    gap: 10px;
+  }
+  .marketing-nav-actions {
+    gap: 8px;
+  }
+  .marketing-nav-actions .sign-in-link {
+    display: none;
+  }
+  .marketing-nav-actions .site-button {
+    padding: 10px;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .marketing-nav .site-wordmark {
+    font-size: 21px;
+    gap: 5px;
+  }
+  .workspace-panel {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .workspace-panel > div {
+    gap: 8px;
+  }
+  .workspace-panel > div:first-child > div {
+    display: none;
+  }
+  .workspace-panel .workspace-primary {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .theme-switcher {
+    padding: 6px;
+    gap: 3px;
+  }
+  .theme-switcher select {
+    font-size: 10px;
+    max-width: 64px;
+  }
+}

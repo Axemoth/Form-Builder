@@ -8,6 +8,8 @@ import bcrypt from "bcryptjs";
 
 const SALT_ROUNDS = 12;
 
+export class AuthenticationError extends Error {}
+
 class UserService {
   public async getAuthenticationMethods(): Promise<
     ReadonlyArray<GetAuthenticationMethodOutputSchema>
@@ -43,8 +45,6 @@ class UserService {
       code,
       redirect_uri: env.GOOGLE_OAUTH_REDIRECT_URI,
     });
-    googleOAuth2Client.setCredentials(tokens);
-
     // Fetch user profile from google userinfo API
     const response = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
       headers: {
@@ -59,9 +59,14 @@ class UserService {
     const profile = (await response.json()) as {
       sub: string;
       email: string;
+      email_verified?: boolean;
       name: string;
       picture?: string;
     };
+
+    if (!profile.email || !profile.email_verified) {
+      throw new AuthenticationError("Google did not provide a verified email address.");
+    }
 
     // Find or create user
     // First, try to find by googleId
@@ -148,7 +153,9 @@ class UserService {
       .where(eq(usersTable.email, normalizedEmail));
 
     if (existingUser) {
-      throw new Error("An account with this email already exists. Try signing in instead.");
+      throw new AuthenticationError(
+        "An account with this email already exists. Try signing in instead.",
+      );
     }
 
     // Hash password
@@ -203,17 +210,19 @@ class UserService {
     const [user] = await db.select().from(usersTable).where(eq(usersTable.email, normalizedEmail));
 
     if (!user) {
-      throw new Error("Invalid email or password.");
+      throw new AuthenticationError("Invalid email or password.");
     }
 
     if (!user.passwordHash) {
-      throw new Error("This account uses Google sign-in. Please use the Google button to log in.");
+      throw new AuthenticationError(
+        "This account uses Google sign-in. Please use the Google button to log in.",
+      );
     }
 
     // Verify password
     const isValidPassword = await bcrypt.compare(password, user.passwordHash);
     if (!isValidPassword) {
-      throw new Error("Invalid email or password.");
+      throw new AuthenticationError("Invalid email or password.");
     }
 
     // Create session

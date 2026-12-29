@@ -4,14 +4,10 @@ AxeForm is an enterprise-grade, full-stack, database-backed form builder structu
 
 ---
 
-## 🔑 Live Demo & Evaluation Credentials
+## Live site
 
-You can interact with the live deployed production site immediately using the pre-configured credentials below:
-
-> [!IMPORTANT]
-> **Production URL**: [https://axeform.axemoth.com](https://axeform.axemoth.com)
-> * **Email Address**: `Chaiforms@gmail.com`
-> * **Default Password**: `password123`
+[AxeForm](https://axeform.axemoth.com) requires a personal account for workspace access.
+Keep database URLs, passwords and provider keys in local environment files or the deployment platform’s secret settings.
 
 ---
 
@@ -480,7 +476,7 @@ Create a root `.env` for local development. The repo ignores `.env` files, so do
 
 ```ini
 # Database
-DATABASE_URL="postgresql://postgres:postgres@localhost:6432/dev"
+DATABASE_URL="postgresql://<user>:<password>@localhost:6432/<database>"
 
 # API server
 PORT=8000
@@ -509,9 +505,31 @@ Notes:
 - `packages/database/env.ts` requires `DATABASE_URL`.
 - `apps/api/src/env.ts` accepts `PORT`, `NODE_ENV`, and `BASE_URL`.
 - `apps/web/env.js` accepts `NEXT_PUBLIC_API_URL`.
-- `packages/services/env.ts` currently requires all Google OAuth variables.
+- For local Google sign-in, supply all three Google OAuth variables together.
 - `packages/logger/env.ts` accepts `NODE_ENV` and `LOGGER_LEVEL`.
 - SMTP vars are read directly by the email service.
+
+## Review 2 hosting
+
+Vercel serves the web app and forwards `/trpc` requests to the AxeForm Neon Function.
+Use `AXEFORM_API_ORIGIN` to override the public API origin on the web server.
+Only use an HTTPS origin without credentials in production. Local development uses Express.
+
+Neon provides the production database connection. Keep the local database URL in
+the ignored root `.env`. Configure the Google and SMTP values above and the AI
+settings from [the example](.env.ai.example) locally. The production function
+uses the allowlist in `neon.ts`. Keep keys and passwords out of public variables.
+
+After reviewing and applying database migrations, deploy the API from the repository
+root with the Neon CLI signed in. Replace the project placeholder first.
+
+```sh
+pnpm exec dotenv -e .env -- neon deploy --project-id <project-id> --branch production --config neon.ts --no-env-pull
+```
+
+Check the function's `/health` endpoint and the site's `/trpc/health.getHealth`
+route after deployment. The production Google callback is
+`https://axeform.axemoth.com/auth/callback/google`.
 
 ## Local Development
 

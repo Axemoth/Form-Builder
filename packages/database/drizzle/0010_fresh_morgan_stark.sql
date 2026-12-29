@@ -1,0 +1,1 @@
+ALTER TABLE "ai_draft_saves" ADD COLUMN "payload_hash" varchar(64) NOT NULL;

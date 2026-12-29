@@ -55,6 +55,7 @@ export const adminRouter = router({
           submissions: sql<number>`sum(${formAnalytics.submissions})::int`,
         })
         .from(formAnalytics)
+        .where(sql`${formAnalytics.date} >= CURRENT_DATE - INTERVAL '29 days'`)
         .groupBy(formAnalytics.date)
         .orderBy(formAnalytics.date)
         .limit(30);
@@ -71,8 +72,8 @@ export const adminRouter = router({
       if (dailyTrends.length === 0) {
         dailyTrends.push({
           date: new Date().toISOString().split("T")[0]!,
-          views: totalViews,
-          submissions: totalSubmissions,
+          views: 0,
+          submissions: 0,
         });
       }
 

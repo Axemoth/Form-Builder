@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ProfessionalInput, ProfessionalChoice } from "./professional-theme";
 import { cn } from "~/lib/utils";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
@@ -29,6 +30,12 @@ export function ThemedInput({
 }: ThemedInputProps) {
   const isStark = themeName === "stark";
   const isBatman = themeName === "batman";
+  if (isStark || isBatman || themeName === "custom") {
+    return (
+      <ProfessionalInput label={label} error={error} required={required} type={type} {...props} />
+    );
+  }
+
   return (
     <div className="space-y-2">
       <Label
@@ -123,6 +130,12 @@ export function ThemedTextarea({
 }: ThemedTextareaProps) {
   const isStark = themeName === "stark";
   const isBatman = themeName === "batman";
+  if (isStark || isBatman || themeName === "custom") {
+    return (
+      <ProfessionalInput label={label} error={error} required={required} multiline {...props} />
+    );
+  }
+
   return (
     <div className="space-y-2">
       <Label
@@ -226,6 +239,20 @@ export function ThemedSelect({
 }: ThemedSelectProps) {
   const isStark = themeName === "stark";
   const isBatman = themeName === "batman";
+  if (isStark || isBatman || themeName === "custom") {
+    return (
+      <ProfessionalChoice
+        type="single_select"
+        label={label}
+        error={error}
+        required={required}
+        options={options}
+        value={value}
+        onChange={onChange}
+      />
+    );
+  }
+
   return (
     <div className="space-y-2">
       <Label
@@ -368,6 +395,20 @@ export function ThemedMultiSelect({
     onChange(nextVal);
   };
 
+  if (isStark || isBatman || themeName === "custom") {
+    return (
+      <ProfessionalChoice
+        type="multi_select"
+        label={label}
+        error={error}
+        required={required}
+        options={options}
+        value={value}
+        onChange={onChange}
+      />
+    );
+  }
+
   return (
     <div className="space-y-2">
       <Label
@@ -501,6 +542,19 @@ export function ThemedCheckbox({
 }: ThemedCheckboxProps) {
   const isStark = themeName === "stark";
   const isBatman = themeName === "batman";
+  if (isStark || isBatman || themeName === "custom") {
+    return (
+      <ProfessionalChoice
+        type="checkbox"
+        label={label}
+        error={error}
+        required={required}
+        value={value}
+        onChange={onChange}
+      />
+    );
+  }
+
   return (
     <div className="space-y-2">
       <div
@@ -597,6 +651,19 @@ export function ThemedRating({
   const isStark = themeName === "stark";
   const isBatman = themeName === "batman";
   const displayRating = hoverRating !== null ? hoverRating : value;
+
+  if (isStark || isBatman || themeName === "custom") {
+    return (
+      <ProfessionalChoice
+        type="rating"
+        label={label}
+        error={error}
+        required={required}
+        value={value}
+        onChange={onChange}
+      />
+    );
+  }
 
   return (
     <div className="space-y-2">
@@ -746,6 +813,12 @@ export function ThemedDate({
 }: ThemedDateProps) {
   const isStark = themeName === "stark";
   const isBatman = themeName === "batman";
+  if (isStark || isBatman || themeName === "custom") {
+    return (
+      <ProfessionalInput label={label} error={error} required={required} type="date" {...props} />
+    );
+  }
+
   return (
     <div className="space-y-2">
       <Label

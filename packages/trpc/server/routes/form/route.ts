@@ -1,6 +1,17 @@
+import { checkReviewer, stageFor, prepareJourney } from "../../services/suite-handoff";
+import { sourceCitationSchema } from "../../../shared/review2";
+import { isSafeRegex } from "../../../shared/pattern";
+import {
+  designSchema,
+  parseDesign,
+  designFromTemplate,
+  STARTER_FORMS,
+  DESIGN_TEMPLATES,
+} from "../../../shared/design";
 import { z } from "zod";
 import { publicProcedure, protectedProcedure, router } from "../../trpc";
 import { generatePath } from "../../utils/path-generator";
+import { csvCell } from "../../utils/csv";
 import { zodUndefinedModel } from "../../schema";
 import { db, eq, and, like, sql, desc, notInArray, inArray } from "@repo/database";
 import {
@@ -17,12 +28,47 @@ import {
   emailLogs,
   users,
   formCollaborators,
+  savedFormDesigns,
   sessions,
 } from "@repo/database/schema";
 import { TRPCError } from "@trpc/server";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { sendNotificationEmail } from "../../services/email";
+
+interface VisibilityField {
+  id: string;
+  validations?: unknown;
+}
+
+export function getVisibleFields<T extends VisibilityField>(
+  fields: T[],
+  values: Record<string, unknown>,
+): T[] {
+  const byId = new Map(fields.map((field) => [field.id, field]));
+  const memo = new Map<string, boolean>();
+  const visible = (field: T, visiting: Set<string>): boolean => {
+    const known = memo.get(field.id);
+    if (known !== undefined) return known;
+    if (visiting.has(field.id)) return false;
+    const logic = (field.validations as { logic?: { fieldId: string; value: unknown } } | null)
+      ?.logic;
+    if (!logic || typeof logic !== "object") return true;
+    const parent = byId.get(logic.fieldId);
+    const next = new Set(visiting).add(field.id);
+    const actual = values[logic.fieldId];
+    const result =
+      !!parent &&
+      visible(parent, next) &&
+      actual !== undefined &&
+      (Array.isArray(actual)
+        ? actual.includes(logic.value)
+        : String(actual) === String(logic.value));
+    memo.set(field.id, result);
+    return result;
+  };
+  return fields.filter((field) => visible(field, new Set()));
+}
 
 const TAGS = ["Forms"];
 const getPath = generatePath("/forms");
@@ -44,37 +90,6 @@ async function verifyFormPasswordHash(password: string, passwordHash: string): P
   // Backward compatibility for forms protected before bcrypt hashing was introduced.
   const legacySha256Hash = crypto.createHash("sha256").update(password).digest("hex");
   return legacySha256Hash === passwordHash;
-}
-
-function isSafeRegex(pattern: string): boolean {
-  // A pattern is vulnerable to ReDoS if it has nested quantifiers or consecutive quantifiers.
-  // 1. Check for nested quantifiers like (a+)+, (a*)*, (a+)*, (\w+)+, etc.
-  const nestedQuantifiersRegex = /\([^)]*[*+?][^)]*\)[*+?{]/;
-  if (nestedQuantifiersRegex.test(pattern)) {
-    return false;
-  }
-
-  // 2. Check for consecutive quantifiers like a++, a**
-  const consecutiveQuantifiersRegex = /[*+?]{2,}/;
-  if (consecutiveQuantifiersRegex.test(pattern)) {
-    return false;
-  }
-
-  // 3. Check for overlapping alternative groups with quantifiers e.g. (a|a)+
-  const groupWithAlternativesRegex = /\([^|)]*\|[^)]*\)[*+?]/;
-  if (groupWithAlternativesRegex.test(pattern)) {
-    const inside = pattern.match(/\(([^)]+)\)/);
-    if (inside && inside[1]) {
-      const parts = inside[1].split("|");
-      const hasQuantifier = parts.some((p) => /[*+?]/.test(p));
-      const hasDuplicates = new Set(parts).size !== parts.length;
-      if (hasQuantifier || hasDuplicates) {
-        return false;
-      }
-    }
-  }
-
-  return true;
 }
 
 function hasCycle(fieldsInput: any[]): boolean {
@@ -145,6 +160,7 @@ const FieldValidationInput = z
     max: z.number().optional(),
     pattern: z.string().optional(),
     logic: LogicValidationInput.optional(),
+    sourceCitation: sourceCitationSchema.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -204,6 +220,7 @@ const FieldSaveInput = z
       .uuid()
       .optional()
       .describe("Provide existing ID to update, otherwise creates field"),
+    clientId: z.string().uuid().optional(),
     type: FieldTypeEnum.describe("Field input type"),
     label: z.string().min(1).describe("Label of the input field"),
     placeholder: z.string().optional().describe("Input placeholder"),
@@ -293,6 +310,10 @@ export const formRouter = router({
         title: z.string().min(1).describe("Title of the form"),
         description: z.string().optional().describe("Optional form description"),
         themeName: z.string().optional().describe("Pre-selected theme name"),
+        starterTemplate: z
+          .enum(["blank", "contact", "event", "feedback", "survey", "application"])
+          .optional(),
+        designTemplate: z.enum(["blank", ...DESIGN_TEMPLATES.map(({ id }) => id)] as const).optional(),
       }),
     )
     .output(
@@ -310,18 +331,48 @@ export const formRouter = router({
         .replace(/(^-|-$)/g, "");
       const uniqueSlug = `${slugBase}-${crypto.randomBytes(3).toString("hex")}`;
 
-      const [newForm] = await db
-        .insert(forms)
-        .values({
-          userId: ctx.user.id,
-          title: input.title,
-          description: input.description,
-          slug: uniqueSlug,
-          status: "draft",
-          visibility: "public",
-          themeName: input.themeName || "wano",
-        })
-        .returning();
+      const newForm = await db.transaction(async (tx) => {
+        const [created] = await tx
+          .insert(forms)
+          .values({
+            userId: ctx.user.id,
+            title: input.title,
+            description: input.description,
+            slug: uniqueSlug,
+            status: "draft",
+            visibility: "public",
+            themeName: input.themeName || "wano",
+            themeConfig:
+              input.themeName === "custom"
+                ? designFromTemplate(input.designTemplate || "blank")
+                : null,
+          })
+          .returning();
+        if (!created) return undefined;
+        const starter = STARTER_FORMS.find((template) => template.id === input.starterTemplate);
+        for (const [order, field] of (starter?.fields || []).entries()) {
+          const [question] = await tx
+            .insert(fields)
+            .values({
+              formId: created.id,
+              type: field.type,
+              label: field.label,
+              required: field.required || false,
+              order,
+            })
+            .returning();
+          if (question && field.choices)
+            await tx.insert(fieldOptions).values(
+              field.choices.map((choice, index) => ({
+                fieldId: question.id,
+                label: choice,
+                value: `option-${index + 1}`,
+                order: index,
+              })),
+            );
+        }
+        return created;
+      });
 
       if (!newForm) {
         throw new TRPCError({
@@ -364,6 +415,10 @@ export const formRouter = router({
         expiresAt: z.string().nullable().optional().describe("Optional expiry date string (ISO)"),
         themeName: z.string().optional().describe("Optional aesthetic theme name"),
         isMultiPage: z.boolean().optional().describe("Optional multi-page toggle status"),
+        interviewEnabled: z
+          .boolean()
+          .optional()
+          .describe("Optional conversational interview mode toggle"),
       }),
     )
     .output(
@@ -389,6 +444,11 @@ export const formRouter = router({
         });
       }
 
+      const stage = await stageFor(form);
+      if (stage?.restricted && (input.status ?? form.status) === "published" &&
+          !(input.password === undefined ? form.passwordHash : input.password.trim())) {
+        throw new TRPCError({code:"BAD_REQUEST", message:"Set a password before publishing a reviewer stage."});
+      }
       // Hybrid Guard: Block publishing if email is unverified
       if (input.status === "published" && !ctx.user.emailVerified) {
         throw new TRPCError({
@@ -411,6 +471,7 @@ export const formRouter = router({
         themeName: input.themeName,
         responseLimit: input.responseLimit,
         isMultiPage: input.isMultiPage,
+        interviewEnabled: input.interviewEnabled,
         expiresAt:
           input.expiresAt === undefined
             ? undefined
@@ -479,7 +540,7 @@ export const formRouter = router({
       }
 
       // Detect cyclic dependency loops in conditional logic
-      if (hasCycle(input.fields)) {
+      if (hasCycle(input.fields.map(f => ({ ...f, id: f.id ?? f.clientId })))) {
         throw new TRPCError({
           code: "BAD_REQUEST",
           message: "Saving failed: Conditional logic contains a cyclic dependency loop.",
@@ -502,6 +563,9 @@ export const formRouter = router({
           await tx.delete(fields).where(eq(fields.formId, input.formId));
         }
 
+        // Resolve temporary editor IDs before inserting conditional questions.
+        const ids = new Map(input.fields.filter(f => !f.id && f.clientId)
+          .map(f => [f.clientId!, crypto.randomUUID()]));
         // Step B: Update or insert each field
         for (const fieldInput of input.fields) {
           let fieldId = fieldInput.id;
@@ -513,7 +577,11 @@ export const formRouter = router({
             placeholder: fieldInput.placeholder,
             required: fieldInput.required,
             order: fieldInput.order,
-            validations: fieldInput.validations || null,
+            validations: fieldInput.validations?.logic ? {
+              ...fieldInput.validations,
+              logic: { ...fieldInput.validations.logic,
+                fieldId: ids.get(fieldInput.validations.logic.fieldId) ?? fieldInput.validations.logic.fieldId },
+            } : fieldInput.validations || null,
           };
 
           if (fieldId) {
@@ -536,7 +604,7 @@ export const formRouter = router({
               .where(and(eq(fields.id, fieldId), eq(fields.formId, input.formId)));
           } else {
             // Insert
-            const [newField] = await tx.insert(fields).values(valuesToSet).returning();
+            const [newField] = await tx.insert(fields).values({ ...valuesToSet, id: ids.get(fieldInput.clientId ?? "") }).returning();
             fieldId = newField.id;
           }
 
@@ -657,6 +725,7 @@ export const formRouter = router({
         redirectUrl: z.string().nullable(),
         requireEmail: z.boolean(),
         themeName: z.string(),
+        themeConfig: designSchema.nullable(),
         allowMultipleResponses: z.boolean(),
         isPasswordProtected: z.boolean(),
         passwordLocked: z.boolean(),
@@ -664,6 +733,7 @@ export const formRouter = router({
         expired: z.boolean(),
         isArchived: z.boolean(),
         isMultiPage: z.boolean(),
+        interviewEnabled: z.boolean(),
         notifyRespondent: z.boolean(),
         fields: z.array(
           z.object({
@@ -778,6 +848,7 @@ export const formRouter = router({
       }
 
       // Password security check
+      if (!input.isPreview) await checkReviewer(form);
       const isPasswordProtected = !!form.passwordHash;
       let passwordLocked = isPasswordProtected;
 
@@ -839,7 +910,7 @@ export const formRouter = router({
               placeholder: f.placeholder,
               required: f.required,
               order: f.order,
-              validations: f.validations,
+              validations: f.validations ? { ...f.validations, sourceCitation: undefined } : null,
               options: dbOptions.length > 0 ? dbOptions : undefined,
             });
           }
@@ -891,6 +962,7 @@ export const formRouter = router({
         successMessage: form.successMessage,
         redirectUrl: form.redirectUrl,
         themeName: form.themeName,
+        themeConfig: form.themeConfig ? parseDesign(form.themeConfig) : null,
         requireEmail: form.requireEmail,
         allowMultipleResponses: form.allowMultipleResponses,
         isPasswordProtected,
@@ -899,6 +971,7 @@ export const formRouter = router({
         expired,
         isArchived: form.isArchived,
         isMultiPage: form.isMultiPage,
+        interviewEnabled: form.interviewEnabled,
         notifyRespondent,
         fields: schemaFields,
       };
@@ -955,6 +1028,7 @@ export const formRouter = router({
     .input(
       z.object({
         formId: z.string().uuid().describe("Form UUID to submit to"),
+        ticket: z.string().uuid().optional(),
         password: z.string().optional().describe("Password for password-protected forms"),
         respondentEmail: z
           .string()
@@ -993,6 +1067,8 @@ export const formRouter = router({
       z.object({
         success: z.boolean(),
         responseId: z.string().uuid(),
+        redirectUrl: z.string().nullable(),
+        handoff: z.object({ ticket:z.string().uuid(), target:z.string().uuid(), values:z.record(z.string(),z.unknown()) }).nullable(),
         message: z.string(),
       }),
     )
@@ -1108,6 +1184,17 @@ export const formRouter = router({
 
       // Fetch dynamic fields configuration
       const formFields = await db.select().from(fields).where(eq(fields.formId, form.id));
+      const allowedFieldIds = new Set(formFields.map((field) => field.id));
+      const submittedFieldIds = new Set<string>();
+      for (const answer of input.answers) {
+        if (!allowedFieldIds.has(answer.fieldId) || submittedFieldIds.has(answer.fieldId)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Invalid or duplicate answer field.",
+          });
+        }
+        submittedFieldIds.add(answer.fieldId);
+      }
 
       // Batch-fetch all options for select fields to prevent N+1 query loops
       const selectFieldIds = formFields
@@ -1154,8 +1241,16 @@ export const formRouter = router({
       const validationErrors: string[] = [];
       const validatedAnswers: Array<{ fieldId: string; value: any }> = [];
 
+      const answerValues = Object.fromEntries(
+        input.answers.map((answer) => [answer.fieldId, answer.value]),
+      );
+      const visibleFieldIds = new Set(
+        getVisibleFields(formFields, answerValues).map((field) => field.id),
+      );
+
       // DYNAMIC VALIDATION PIPELINE
       for (const field of formFields) {
+        if (!visibleFieldIds.has(field.id)) continue;
         const submitted = input.answers.find((a) => a.fieldId === field.id);
         const value = submitted?.value;
 
@@ -1164,26 +1259,8 @@ export const formRouter = router({
           value === undefined ||
           value === null ||
           value === "" ||
-          (Array.isArray(value) && value.length === 0);
-
-        // Conditional Logic branching check: if condition fails, the field should be skipped
-        if (field.validations && typeof field.validations === "object") {
-          const logic = (field.validations as any).logic;
-          if (logic && typeof logic === "object") {
-            const dependFieldId = logic.fieldId;
-            const expectedValue = logic.value;
-            const dependentAnswer = input.answers.find((a) => a.fieldId === dependFieldId);
-            const conditionMet = Array.isArray(dependentAnswer?.value)
-              ? dependentAnswer.value.includes(String(expectedValue))
-              : dependentAnswer?.value !== undefined &&
-                String(dependentAnswer.value) === String(expectedValue);
-
-            // Skip validation & storage if dependency condition isn't met (i.e. field was hidden)
-            if (!conditionMet) {
-              continue;
-            }
-          }
-        }
+          (Array.isArray(value) && value.length === 0) ||
+          (field.type === "rating" && !field.required && value === 0);
 
         if (field.required && isBlank) {
           validationErrors.push(`Field "${field.label}" is required.`);
@@ -1239,10 +1316,25 @@ export const formRouter = router({
             const normalizedEmail = typeof value === "string" ? value.trim().toLowerCase() : value;
             if (
               typeof normalizedEmail !== "string" ||
-              !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+              !z.email().safeParse(normalizedEmail).success
             ) {
               validationErrors.push(`Field "${field.label}" must be a valid email address.`);
             } else {
+              const bounds = field.validations as any;
+              if (
+                typeof bounds?.minLength === "number" &&
+                normalizedEmail.length < bounds.minLength
+              )
+                validationErrors.push(
+                  `"${field.label}" length must be >= ${bounds.minLength} chars.`,
+                );
+              if (
+                typeof bounds?.maxLength === "number" &&
+                normalizedEmail.length > bounds.maxLength
+              )
+                validationErrors.push(
+                  `"${field.label}" length must be <= ${bounds.maxLength} chars.`,
+                );
               validatedAnswers.push({ fieldId: field.id, value: normalizedEmail });
             }
             break;
@@ -1250,7 +1342,7 @@ export const formRouter = router({
 
           case "number": {
             const num = Number(value);
-            if (isNaN(num)) {
+            if (!Number.isFinite(num)) {
               validationErrors.push(`Field "${field.label}" must be a valid number.`);
               break;
             }
@@ -1303,8 +1395,13 @@ export const formRouter = router({
 
           case "rating": {
             const valNum = Number(value);
-            if (isNaN(valNum) || valNum < 1 || valNum > 5) {
-              validationErrors.push(`Field "${field.label}" must be a rating between 1 and 5.`);
+            const bounds = field.validations as any;
+            const min = Math.max(1, bounds?.min ?? 1);
+            const max = Math.min(5, bounds?.max ?? 5);
+            if (!Number.isInteger(valNum) || valNum < min || valNum > max) {
+              validationErrors.push(
+                `Field "${field.label}" must be a rating between ${min} and ${max}.`,
+              );
             } else {
               validatedAnswers.push({ fieldId: field.id, value: valNum });
             }
@@ -1314,6 +1411,8 @@ export const formRouter = router({
           case "checkbox": {
             if (typeof value !== "boolean") {
               validationErrors.push(`Field "${field.label}" must be a true/false boolean.`);
+            } else if (field.required && !value) {
+              validationErrors.push(`Field "${field.label}" must be checked.`);
             } else {
               validatedAnswers.push({ fieldId: field.id, value });
             }
@@ -1326,8 +1425,7 @@ export const formRouter = router({
               break;
             }
 
-            const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
-            if (!isoDatePattern.test(value) || isNaN(Date.parse(value))) {
+            if (!z.iso.date().safeParse(value).success) {
               validationErrors.push(
                 `Field "${field.label}" must be a valid date in YYYY-MM-DD format.`,
               );
@@ -1347,12 +1445,14 @@ export const formRouter = router({
         });
       }
 
+      const journey = await prepareJourney(form, input.ticket, validatedAnswers);
       // Insert response, answers, metadata
       const [newResponse] = await db
         .insert(responses)
         .values({
           formId: form.id,
           respondentEmail: input.respondentEmail || null,
+          metadata: journey.metadata,
         })
         .returning();
 
@@ -1444,7 +1544,7 @@ export const formRouter = router({
                   answers: formattedAnswers,
                 });
               } catch (emailErr) {
-                console.error("Nodemailer failed for creator notification:", emailErr);
+                console.error("Creator notification failed.");
                 emailStatus = "failed";
               }
 
@@ -1474,7 +1574,7 @@ export const formRouter = router({
                 answers: formattedAnswers,
               });
             } catch (emailErr) {
-              console.error("Nodemailer failed for respondent confirmation:", emailErr);
+              console.error("Respondent confirmation failed.");
               emailStatus = "failed";
             }
 
@@ -1489,12 +1589,14 @@ export const formRouter = router({
           }
         }
       } catch (err) {
-        console.error("Failed to run email notification flow:", err);
+        console.error("Email notification flow failed.");
       }
 
       return {
         success: true,
         responseId: newResponse.id,
+        redirectUrl: journey.redirectUrl,
+        handoff: journey.handoff,
         message: form.successMessage || "Thank you! Your response has been submitted successfully.",
       };
     }),
@@ -1693,10 +1795,8 @@ export const formRouter = router({
         rows.push(row);
       }
 
-      // Convert rows to double-quoted escaped CSV values
-      const csvString = rows
-        .map((r) => r.map((val) => `"${val.replace(/"/g, '""')}"`).join(","))
-        .join("\r\n");
+      // Escape CSV syntax and neutralize spreadsheet formulas in untrusted values.
+      const csvString = rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
 
       return {
         csvContent: csvString,
@@ -2146,11 +2246,13 @@ export const formRouter = router({
         successMessage: z.string().nullable(),
         redirectUrl: z.string().nullable(),
         themeName: z.string(),
+        themeConfig: designSchema.nullable(),
         requireEmail: z.boolean(),
         allowMultipleResponses: z.boolean(),
         isArchived: z.boolean(),
         isMultiPage: z.boolean(),
-        passwordHash: z.string().nullable(),
+        interviewEnabled: z.boolean(),
+        hasPassword: z.boolean(),
         responseLimit: z.number().nullable(),
         expiresAt: z.date().nullable(),
         fields: z.array(
@@ -2240,15 +2342,30 @@ export const formRouter = router({
         allowMultipleResponses: form.allowMultipleResponses,
         isArchived: form.isArchived,
         isMultiPage: form.isMultiPage,
-        passwordHash: form.passwordHash,
+        interviewEnabled: form.interviewEnabled,
+        hasPassword: !!form.passwordHash,
         responseLimit: form.responseLimit,
         expiresAt: form.expiresAt,
         themeName: form.themeName,
+        themeConfig: form.themeConfig ? parseDesign(form.themeConfig) : null,
         fields: schemaFields,
       };
     }),
 
-  // 16. Get creator's own forms (Protected, lists all forms belonging to user, including draft/unpublished)
+  getWorkspaceOverview: protectedProcedure.query(async ({ ctx }) => {
+    const [overview] = await db
+      .select({
+        forms: sql<number>`count(distinct ${forms.id})::int`,
+        published: sql<number>`count(distinct ${forms.id}) filter (where ${forms.status} = 'published')::int`,
+        responses: sql<number>`count(${responses.id})::int`,
+      })
+      .from(forms)
+      .leftJoin(responses, eq(responses.formId, forms.id))
+      .where(and(eq(forms.userId, ctx.user.id), eq(forms.isArchived, false)));
+    return overview ?? { forms: 0, published: 0, responses: 0 };
+  }),
+
+  // Get creator's own forms, including draft and unpublished forms.
   getUserForms: protectedProcedure
     .meta({ openapi: { method: "GET", path: getPath("/user-forms"), tags: TAGS } })
     .input(
@@ -2258,6 +2375,7 @@ export const formRouter = router({
           .enum(["active", "archived", "all"])
           .default("active")
           .describe("Filter forms by status"),
+        status: z.enum(["draft", "published", "unpublished"]).optional(),
         page: z.number().default(1).describe("Pagination page number"),
         limit: z.number().default(10).describe("Pagination size limit"),
       }),
@@ -2273,7 +2391,7 @@ export const formRouter = router({
             status: z.enum(["draft", "published", "unpublished"]),
             visibility: z.enum(["public", "unlisted"]),
             expiresAt: z.date().nullable(),
-            passwordHash: z.string().nullable(),
+            hasPassword: z.boolean(),
             isArchived: z.boolean(),
             isMultiPage: z.boolean(),
             createdAt: z.date(),
@@ -2302,6 +2420,7 @@ export const formRouter = router({
           sql`(${forms.title} ILIKE ${`%${input.search}%`} OR ${forms.description} ILIKE ${`%${input.search}%`})`,
         );
       }
+      if (input.status) filters.push(eq(forms.status, input.status));
 
       const queryFilter = and(...filters);
 
@@ -2315,14 +2434,14 @@ export const formRouter = router({
           status: forms.status,
           visibility: forms.visibility,
           expiresAt: forms.expiresAt,
-          passwordHash: forms.passwordHash,
+          hasPassword: sql<boolean>`${forms.passwordHash} IS NOT NULL`,
           isArchived: forms.isArchived,
           isMultiPage: forms.isMultiPage,
           createdAt: forms.createdAt,
         })
         .from(forms)
         .where(queryFilter)
-        .orderBy(desc(forms.createdAt))
+        .orderBy(desc(forms.createdAt), desc(forms.id))
         .limit(limit)
         .offset(offset);
 
@@ -2331,25 +2450,23 @@ export const formRouter = router({
         .from(forms)
         .where(queryFilter);
 
-      // Fetch dynamic response count for each form
-      const formsWithCounts = await Promise.all(
-        items.map(async (formItem) => {
-          const [respCount] = await db
-            .select({ count: sql<number>`count(*)::int` })
+      const counts = items.length
+        ? await db
+            .select({ formId: responses.formId, count: sql<number>`count(*)::int` })
             .from(responses)
-            .where(eq(responses.formId, formItem.id));
-
-          return {
+            .where(inArray(responses.formId, items.map(({ id }) => id)))
+            .groupBy(responses.formId)
+        : [];
+      const byForm = new Map(counts.map(({ formId, count }) => [formId, count]));
+      const formsWithCounts = items.map((formItem) => ({
             ...formItem,
             status: formItem.status as "draft" | "published" | "unpublished",
             visibility: formItem.visibility as "public" | "unlisted",
             expiresAt: formItem.expiresAt ? new Date(formItem.expiresAt) : null,
             isArchived: formItem.isArchived,
             isMultiPage: formItem.isMultiPage,
-            responseCount: respCount?.count || 0,
-          };
-        }),
-      );
+            responseCount: byForm.get(formItem.id) ?? 0,
+      }));
 
       return {
         forms: formsWithCounts,
@@ -2437,6 +2554,7 @@ export const formRouter = router({
             visibility: form.visibility,
             themeId: form.themeId,
             themeName: form.themeName,
+            themeConfig: form.themeConfig,
             submitButtonText: form.submitButtonText,
             successMessage: form.successMessage,
             redirectUrl: form.redirectUrl,
@@ -2460,6 +2578,7 @@ export const formRouter = router({
           .where(eq(fields.formId, form.id))
           .orderBy(fields.order);
 
+        const clonedFieldIds = new Map<string, string>();
         // C. Duplicate fields and their choices
         for (const field of originalFields) {
           const [newField] = await tx
@@ -2475,6 +2594,7 @@ export const formRouter = router({
             })
             .returning();
 
+          clonedFieldIds.set(field.id, newField.id);
           // Fetch options for the current field
           const originalOptions = await tx
             .select()
@@ -2492,6 +2612,34 @@ export const formRouter = router({
               color: opt.color,
             });
           }
+        }
+
+        if (form.themeConfig) {
+          const config = parseDesign(form.themeConfig);
+          config.fieldOverrides = Object.fromEntries(
+            Object.entries(config.fieldOverrides)
+              .filter(([id]) => clonedFieldIds.has(id))
+              .map(([id, style]) => [clonedFieldIds.get(id)!, style]),
+          );
+          await tx.update(forms).set({ themeConfig: config }).where(eq(forms.id, clonedFormId));
+        }
+        for (const original of originalFields) {
+          const validations = original.validations as {
+            logic?: { fieldId: string; value: unknown };
+          } | null;
+          if (validations?.logic && clonedFieldIds.has(validations.logic.fieldId))
+            await tx
+              .update(fields)
+              .set({
+                validations: {
+                  ...validations,
+                  logic: {
+                    ...validations.logic,
+                    fieldId: clonedFieldIds.get(validations.logic.fieldId)!,
+                  },
+                },
+              })
+              .where(eq(fields.id, clonedFieldIds.get(original.id)!));
         }
 
         // D. Fetch original notifications
@@ -2606,6 +2754,78 @@ export const formRouter = router({
 
       await db.delete(formCollaborators).where(eq(formCollaborators.id, input.collaboratorId));
       return { success: true, message: "Collaborator removed successfully" };
+    }),
+
+  saveFormDesign: protectedProcedure
+    .input(z.object({ formId: z.string().uuid(), config: designSchema }))
+    .output(z.object({ success: z.boolean() }))
+    .mutation(async ({ input, ctx }) => {
+      const { hasAccess, form } = await checkFormAccess(input.formId, ctx.user.id, "editor");
+      if (!form || !hasAccess)
+        throw new TRPCError({ code: "FORBIDDEN", message: "You cannot edit this form's design." });
+      const questionIds = new Set(
+        (
+          await db.select({ id: fields.id }).from(fields).where(eq(fields.formId, input.formId))
+        ).map((field) => field.id),
+      );
+      if (Object.keys(input.config.fieldOverrides).some((id) => !questionIds.has(id)))
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "Question styles must belong to this form. Refresh the form if a question was removed.",
+        });
+      await db
+        .update(forms)
+        .set({ themeName: "custom", themeConfig: input.config })
+        .where(eq(forms.id, input.formId));
+      return { success: true };
+    }),
+
+  getSavedDesigns: protectedProcedure
+    .input(zodUndefinedModel)
+    .output(z.array(z.object({ id: z.string().uuid(), name: z.string(), config: designSchema })))
+    .query(async ({ ctx }) =>
+      (
+        await db
+          .select()
+          .from(savedFormDesigns)
+          .where(eq(savedFormDesigns.userId, ctx.user.id))
+          .orderBy(desc(savedFormDesigns.updatedAt))
+      ).map((item) => ({ id: item.id, name: item.name, config: parseDesign(item.config) })),
+    ),
+
+  saveDesignPreset: protectedProcedure
+    .input(z.object({ name: z.string().trim().min(1).max(100), config: designSchema }))
+    .output(z.object({ id: z.string().uuid() }))
+    .mutation(async ({ input, ctx }) => {
+      // A reusable preset never carries question IDs from its source form.
+      const [saved] = await db
+        .insert(savedFormDesigns)
+        .values({
+          userId: ctx.user.id,
+          name: input.name,
+          config: { ...input.config, fieldOverrides: {} },
+        })
+        .returning({ id: savedFormDesigns.id });
+      if (!saved)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Unable to save this design.",
+        });
+      return saved;
+    }),
+
+  deleteDesignPreset: protectedProcedure
+    .input(z.object({ id: z.string().uuid() }))
+    .output(z.object({ success: z.boolean() }))
+    .mutation(async ({ input, ctx }) => {
+      const removed = await db
+        .delete(savedFormDesigns)
+        .where(and(eq(savedFormDesigns.id, input.id), eq(savedFormDesigns.userId, ctx.user.id)))
+        .returning({ id: savedFormDesigns.id });
+      if (!removed.length)
+        throw new TRPCError({ code: "NOT_FOUND", message: "Saved design not found." });
+      return { success: true };
     }),
 
   getRecentNotifications: protectedProcedure.input(zodUndefinedModel).query(async ({ ctx }) => {

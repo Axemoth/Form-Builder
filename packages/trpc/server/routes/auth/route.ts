@@ -1,6 +1,7 @@
 import { z, zodUndefinedModel } from "../../schema";
 import { userService } from "../../services";
 import { getAuthenticationMethodOutputSchema } from "@repo/services/user/model";
+import { AuthenticationError } from "@repo/services/user";
 import { publicProcedure, protectedProcedure, router } from "../../trpc";
 import { generatePath } from "../../utils/path-generator";
 import { db, eq } from "@repo/database";
@@ -11,6 +12,35 @@ import { TRPCError } from "@trpc/server";
 
 const TAGS = ["Authentication"];
 const getPath = generatePath("/authentication");
+
+function diagnosticCode(error: unknown): string | undefined {
+  const seen = new Set<object>();
+  while (typeof error === "object" && error !== null && !seen.has(error)) {
+    seen.add(error);
+    const { code, cause } = error as { code?: unknown; cause?: unknown };
+    if (typeof code === "string" && /^(?:[0-9A-Z]{5}|E[A-Z0-9_]{2,31})$/.test(code)) {
+      return code;
+    }
+    error = cause;
+  }
+  return undefined;
+}
+
+async function authenticate<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error instanceof AuthenticationError) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+    }
+    const code = diagnosticCode(error);
+    console.error("Authentication request failed unexpectedly.", ...(code ? [code] : []));
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Authentication is temporarily unavailable. Please try again.",
+    });
+  }
+}
 
 const authResultSchema = z.object({
   token: z.string(),
@@ -38,7 +68,7 @@ export const authRouter = router({
     .input(z.object({ code: z.string() }))
     .output(authResultSchema)
     .mutation(async ({ input }) => {
-      const result = await userService.loginWithGoogleCode(input.code);
+      const result = await authenticate(() => userService.loginWithGoogleCode(input.code));
       return result;
     }),
 
@@ -53,10 +83,8 @@ export const authRouter = router({
     )
     .output(authResultSchema)
     .mutation(async ({ input }) => {
-      const result = await userService.signupWithCredentials(
-        input.name,
-        input.email,
-        input.password,
+      const result = await authenticate(() =>
+        userService.signupWithCredentials(input.name, input.email, input.password),
       );
 
       // Auto-generate credentials verification token & dispatch email (sandbox visual logs supported)
@@ -72,7 +100,7 @@ export const authRouter = router({
 
         await sendVerificationEmail({ to: result.user.email, token });
       } catch (err) {
-        console.error("Failed to generate or send email verification token on signup:", err);
+        console.error("Could not send verification email.", diagnosticCode(err));
       }
 
       return result;
@@ -88,7 +116,9 @@ export const authRouter = router({
     )
     .output(authResultSchema)
     .mutation(async ({ input }) => {
-      const result = await userService.loginWithCredentials(input.email, input.password);
+      const result = await authenticate(() =>
+        userService.loginWithCredentials(input.email, input.password),
+      );
       return result;
     }),
 

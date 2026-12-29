@@ -10,14 +10,14 @@ import { serverRouter, createContext } from "@repo/trpc/server";
 
 import { env } from "./env";
 
-export const app = express();
+export const app: express.Express = express();
 const openApiDocument = generateOpenApiDocument(serverRouter, {
   title: "AxeForm OpenAPI",
   version: "1.0.0",
   baseUrl: env.BASE_URL.concat("/api"),
 });
 
-if (env.NODE_ENV !== "prod") {
+if (env.NODE_ENV === "development") {
   app.use(
     cors({
       origin: "*",
@@ -25,7 +25,8 @@ if (env.NODE_ENV !== "prod") {
   );
 }
 
-app.use(express.json());
+// A generation request can include both a base design and an editable draft with uploaded assets.
+app.use(express.json({ limit: "4mb" }));
 
 app.get("/", (req, res) => {
   return res.json({ message: "AxeForm is up and running..." });

@@ -355,9 +355,9 @@ export async function sendNotificationEmail(args: SendEmailArgs): Promise<boolea
       html,
     });
 
-    console.log(`[SMTP] Email successfully sent to ${args.to}: ${args.subject}`);
     return true;
   } else {
+    if (["production", "prod"].includes(process.env.NODE_ENV ?? "")) return false;
     // -------------------------------------------------------------
     // VISUAL LOCAL SANDBOX TESTING FALLBACK
     // -------------------------------------------------------------
@@ -495,9 +495,11 @@ If you did not sign up for an account, please ignore this email.
       html,
     });
 
-    console.log(`[SMTP] Verification email sent to ${args.to}`);
     return true;
   } else {
+    if (["production", "prod"].includes(process.env.NODE_ENV ?? "")) {
+      throw new Error("Verification email is unavailable.");
+    }
     // VISUAL LOCAL SANDBOX
     const timestamp = Date.now();
     const cleanTo = args.to.replace(/[^a-zA-Z0-9]/g, "_");
@@ -513,7 +515,6 @@ If you did not sign up for an account, please ignore this email.
       console.log("\n=================== 📧 SANDBOX VERIFICATION EMAIL 📧 ===================");
       console.log(`To:      ${args.to}`);
       console.log(`Subject: ${subject}`);
-      console.log(`Link:    ${verificationUrl}`);
       console.log(`File:    ${path.relative(projectRoot, filePath)}`);
       console.log("=========================================================================\n");
     } catch (fsErr) {

@@ -35,65 +35,65 @@ export function FieldTypeIcon({ type, className }: FieldTypeIconProps) {
     short_text: {
       label: "Short Text",
       fruitName: "Gomu Gomu Fruit",
-      colorClass: "bg-purple-600/20 text-purple-400 border-purple-500/30",
+      colorClass: "bg-purple-600/20 text-purple-600 border-purple-500/30",
       icon: Type,
-      description: "Stretching text inputs",
+      description: "A one-line answer",
     },
     long_text: {
       label: "Long Text",
       fruitName: "Mera Mera Fruit",
-      colorClass: "bg-orange-600/20 text-orange-400 border-orange-500/30",
+      colorClass: "bg-orange-600/20 text-orange-600 border-orange-500/30",
       icon: AlignLeft,
-      description: "Fiery expanding inputs",
+      description: "A longer written answer",
     },
     email: {
       label: "Email",
       fruitName: "Den Den Mushi",
-      colorClass: "bg-rose-600/20 text-rose-400 border-rose-500/30",
+      colorClass: "bg-rose-600/20 text-rose-600 border-rose-500/30",
       icon: Mail,
-      description: "Communication snail",
+      description: "An email address",
     },
     number: {
       label: "Number",
       fruitName: "Beri Beri Fruit",
-      colorClass: "bg-amber-500/20 text-amber-400 border-amber-500/30",
+      colorClass: "bg-amber-500/20 text-amber-600 border-amber-500/30",
       icon: Hash,
-      description: "Split counting berries",
+      description: "A numeric answer",
     },
     single_select: {
       label: "Single Select",
       fruitName: "Hana Hana Fruit",
-      colorClass: "bg-pink-600/20 text-pink-400 border-pink-500/30",
+      colorClass: "bg-pink-600/20 text-pink-600 border-pink-500/30",
       icon: List,
-      description: "Choose a single bloom",
+      description: "Choose one option",
     },
     multi_select: {
       label: "Multi Select",
       fruitName: "Kage Kage Fruit",
-      colorClass: "bg-indigo-600/20 text-indigo-400 border-indigo-500/30",
+      colorClass: "bg-indigo-600/20 text-indigo-600 border-indigo-500/30",
       icon: Layers,
-      description: "Summon multiple shadows",
+      description: "Choose one or more options",
     },
     checkbox: {
       label: "Checkbox",
       fruitName: "Sube Sube Fruit",
-      colorClass: "bg-teal-600/20 text-teal-400 border-teal-500/30",
+      colorClass: "bg-teal-600/20 text-teal-600 border-teal-500/30",
       icon: CheckSquare,
-      description: "Slippery smooth switches",
+      description: "A yes or no answer",
     },
     rating: {
       label: "Rating",
       fruitName: "Gura Gura Fruit",
-      colorClass: "bg-red-600/20 text-red-400 border-red-500/30",
+      colorClass: "bg-red-600/20 text-red-600 border-red-500/30",
       icon: Star,
-      description: "Epic rating vibrations",
+      description: "Rate on a scale",
     },
     date: {
       label: "Date",
       fruitName: "Toki Toki Fruit",
-      colorClass: "bg-yellow-600/20 text-yellow-400 border-yellow-500/30",
+      colorClass: "bg-yellow-600/20 text-yellow-600 border-yellow-500/30",
       icon: Calendar,
-      description: "Voyage time travel",
+      description: "Select a date",
     },
   };
 
@@ -114,7 +114,7 @@ export function FieldTypeIcon({ type, className }: FieldTypeIconProps) {
         item.colorClass,
         className,
       )}
-      title={`${item.label} (Power: ${item.fruitName}) - ${item.description}`}
+      title={item.label}
     >
       {/* Mini swirl pulse element */}
       <span className="absolute inset-[2px] rounded-lg fruit-swirl opacity-0 group-hover:opacity-10 transition-opacity duration-300 pointer-events-none" />

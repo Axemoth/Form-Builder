@@ -1,11 +1,13 @@
 "use client";
 
+import { LoadingState } from "~/components/layout/loading-state";
+
 import { useMemo } from "react";
 import { useParams } from "next/navigation";
 import { trpc } from "~/trpc/client";
 import { FormWorkspaceHeader } from "~/components/layout/form-workspace-header";
 import { StatsCard } from "~/components/dashboard/stats-card";
-import { BarChart3, Loader2, TrendingUp, Eye, Anchor, Clock, Sparkles, Trophy } from "lucide-react";
+import { BarChart3, TrendingUp, Eye, Anchor, Clock, Sparkles, Trophy } from "lucide-react";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -45,22 +47,14 @@ export default function FormAnalyticsPage() {
   }, [analytics]);
 
   if (isFormLoading || isAnalyticsLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center py-40 text-wano-cream/40 gap-4">
-        <Loader2 className="w-12 h-12 animate-spin text-wano-gold" />
-        <h3 className="font-heading text-lg font-bold text-wano-cream">Reading Sea Charts...</h3>
-        <p className="text-xs">
-          Gathering island traffic, conversions, and Devil Fruit distributions.
-        </p>
-      </div>
-    );
+    return <LoadingState label="Loading analytics…" />;
   }
 
   if (!form || !analytics) {
     return (
-      <div className="text-center py-20 bg-ocean-mid/20 border border-wano-crimson/30 rounded-2xl max-w-md mx-auto p-6">
-        <h3 className="font-heading text-lg font-bold text-wano-crimson mb-2">Sea Charts Lost</h3>
-        <p className="text-xs text-wano-cream/50">
+      <div className="text-center py-20 bg-white/20 border border-blue-600/30 rounded-2xl max-w-md mx-auto p-6">
+        <h3 className="font-sans text-lg font-bold text-blue-600 mb-2">Analytics unavailable</h3>
+        <p className="text-xs text-slate-800/50">
           We could not retrieve analytics data for this form.
         </p>
       </div>
@@ -81,13 +75,13 @@ export default function FormAnalyticsPage() {
       {/* Analytics Statistics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <StatsCard
-          title="Island Viewings"
+          title="Form views"
           value={analytics.totalViews}
           icon={Eye}
           description="Total visits to form link"
         />
         <StatsCard
-          title="Cargo Captured"
+          title="Responses"
           value={analytics.totalSubmissions}
           icon={Anchor}
           description="Total form submissions"
@@ -99,7 +93,7 @@ export default function FormAnalyticsPage() {
           description="Visit-to-submission ratio"
         />
         <StatsCard
-          title="Completion Speed"
+          title="Average time"
           value={`${analytics.averageCompletionTime}s`}
           icon={Clock}
           description="Average response time"
@@ -107,27 +101,25 @@ export default function FormAnalyticsPage() {
       </div>
 
       {/* Navigational wave daily trends line chart */}
-      <div className="bg-ocean-mid/45 border border-ocean-surface/30 p-6 rounded-2xl shadow-md relative overflow-hidden space-y-6">
+      <div className="bg-white/45 border border-slate-200/30 p-6 rounded-2xl shadow-md relative overflow-hidden space-y-6">
         {/* Glow effect background */}
-        <div className="absolute top-0 right-0 w-80 h-80 bg-wano-gold/5 blur-[120px] rounded-full pointer-events-none" />
+        <div className="absolute top-0 right-0 w-80 h-80 bg-blue-600/5 blur-[120px] rounded-full pointer-events-none" />
 
-        <div className="flex items-center gap-2 pb-4 border-b border-ocean-surface/20">
-          <BarChart3 className="w-5 h-5 text-wano-gold animate-pulse" />
+        <div className="flex items-center gap-2 pb-4 border-b border-slate-200/20">
+          <BarChart3 className="w-5 h-5 text-blue-600 animate-pulse" />
           <div>
-            <h3 className="font-heading text-lg font-bold text-wano-cream">
-              Log Pose Tidal Activity
-            </h3>
-            <p className="text-[10px] text-wano-cream/50 font-mono uppercase tracking-wider mt-0.5">
-              Daily Views vs Submissions Trends
+            <h3 className="font-sans text-lg font-bold text-slate-800">Activity over time</h3>
+            <p className="text-[10px] text-slate-800/50 font-mono uppercase tracking-wider mt-0.5">
+              Daily views and submissions
             </p>
           </div>
         </div>
 
         {chartData.length === 0 ? (
-          <div className="text-center py-20 text-wano-cream/35">
-            <Trophy className="w-10 h-10 mx-auto text-wano-cream/20 mb-3 animate-bounce" />
+          <div className="text-center py-20 text-slate-800/35">
+            <Trophy className="w-10 h-10 mx-auto text-slate-800/20 mb-3 animate-bounce" />
             <p className="text-xs">
-              No historical voyages logged. Share your island link to record traffic.
+              No visits yet. Share your form link to start tracking views.
             </p>
           </div>
         ) : (
@@ -202,10 +194,10 @@ export default function FormAnalyticsPage() {
 
       {/* Devil Fruit Distribution Summaries */}
       <div className="space-y-6">
-        <div className="flex items-center gap-2 pb-2 border-b border-ocean-surface/20">
-          <Sparkles className="w-4 h-4 text-wano-gold animate-pulse" />
-          <h3 className="font-heading text-lg font-bold text-wano-cream">
-            Devil Fruit Choice Distribution
+        <div className="flex items-center gap-2 pb-2 border-b border-slate-200/20">
+          <Sparkles className="w-4 h-4 text-blue-600 animate-pulse" />
+          <h3 className="font-sans text-lg font-bold text-slate-800">
+            Answers by question
           </h3>
         </div>
 
@@ -221,24 +213,24 @@ export default function FormAnalyticsPage() {
             return (
               <div
                 key={i}
-                className="bg-ocean-mid/45 border border-ocean-surface/30 p-5 rounded-2xl shadow-md space-y-4 hover:border-wano-gold/10 transition-all duration-300 relative overflow-hidden"
+                className="bg-white/45 border border-slate-200/30 p-5 rounded-2xl shadow-md space-y-4 hover:border-blue-600/10 transition-all duration-300 relative overflow-hidden"
               >
                 {/* Header */}
-                <div className="flex items-start justify-between gap-3 border-b border-ocean-surface/20 pb-3">
+                <div className="flex items-start justify-between gap-3 border-b border-slate-200/20 pb-3">
                   <div className="min-w-0">
-                    <h4 className="font-heading text-sm font-bold text-wano-cream truncate">
+                    <h4 className="font-sans text-sm font-bold text-slate-800 truncate">
                       {dist.fieldLabel}
                     </h4>
-                    <span className="text-[9px] font-mono text-wano-gold uppercase font-semibold">
+                    <span className="text-[9px] font-mono text-blue-600 uppercase font-semibold">
                       🍇 {dist.fieldType.replace("_", " ")} field
                     </span>
                   </div>
                   {dist.fieldType === "rating" && stats.average !== undefined && (
-                    <div className="bg-wano-gold/10 border border-wano-gold/25 px-2.5 py-1 rounded-xl text-center shrink-0">
-                      <span className="text-[8px] block font-mono text-wano-gold uppercase font-bold">
+                    <div className="bg-blue-600/10 border border-blue-600/25 px-2.5 py-1 rounded-xl text-center shrink-0">
+                      <span className="text-[8px] block font-mono text-blue-600 uppercase font-bold">
                         Average
                       </span>
-                      <span className="text-xs font-bold text-wano-cream font-heading">
+                      <span className="text-xs font-bold text-slate-800 font-sans">
                         ⭐ {stats.average} / 5
                       </span>
                     </div>
@@ -247,7 +239,7 @@ export default function FormAnalyticsPage() {
 
                 {/* Distributions */}
                 {!hasData ? (
-                  <div className="py-8 text-center text-[10px] text-wano-cream/30 italic">
+                  <div className="py-8 text-center text-[10px] text-slate-800/30 italic">
                     No answer distributions captured for this field yet.
                   </div>
                 ) : dist.fieldType === "single_select" || dist.fieldType === "multi_select" ? (
@@ -259,16 +251,16 @@ export default function FormAnalyticsPage() {
 
                       return (
                         <div key={option} className="space-y-1">
-                          <div className="flex items-center justify-between text-[11px] font-medium text-wano-cream/80">
+                          <div className="flex items-center justify-between text-[11px] font-medium text-slate-800/80">
                             <span className="truncate pr-4">{option}</span>
-                            <span className="font-mono text-wano-gold font-bold">
+                            <span className="font-mono text-blue-600 font-bold">
                               {countNum} ({percent}%)
                             </span>
                           </div>
-                          <div className="h-2.5 bg-ocean-deep rounded-full overflow-hidden border border-ocean-surface/40 relative">
+                          <div className="h-2.5 bg-slate-50 rounded-full overflow-hidden border border-slate-200/40 relative">
                             {/* Colorful gradient indicator fill */}
                             <div
-                              className="h-full bg-gradient-to-r from-fruit-purple via-wano-crimson to-wano-gold rounded-full transition-all duration-500 shadow-[0_0_6px_rgba(201,168,76,0.2)]"
+                              className="h-full bg-gradient-to-r from-indigo-600 via-blue-600 to-blue-600 rounded-full transition-all duration-500 shadow-[0_0_6px_rgba(201,168,76,0.2)]"
                               style={{ width: `${percent}%` }}
                             />
                           </div>
@@ -278,19 +270,19 @@ export default function FormAnalyticsPage() {
                   </div>
                 ) : dist.fieldType === "checkbox" ? (
                   <div className="grid grid-cols-2 gap-4 py-2">
-                    <div className="bg-ocean-deep/55 p-3.5 border border-ocean-surface/40 rounded-xl text-center space-y-1">
-                      <span className="text-[10px] font-bold text-fruit-glow/90 uppercase font-heading block">
+                    <div className="bg-slate-50/55 p-3.5 border border-slate-200/40 rounded-xl text-center space-y-1">
+                      <span className="text-[10px] font-bold text-emerald-600/90 uppercase font-sans block">
                         Checked (Yes)
                       </span>
-                      <span className="font-mono text-xl font-bold text-wano-cream block">
+                      <span className="font-mono text-xl font-bold text-slate-800 block">
                         {Number(stats.true || 0)}
                       </span>
                     </div>
-                    <div className="bg-ocean-deep/55 p-3.5 border border-ocean-surface/40 rounded-xl text-center space-y-1">
-                      <span className="text-[10px] font-bold text-wano-crimson/95 uppercase font-heading block">
+                    <div className="bg-slate-50/55 p-3.5 border border-slate-200/40 rounded-xl text-center space-y-1">
+                      <span className="text-[10px] font-bold text-blue-600/95 uppercase font-sans block">
                         Unchecked (No)
                       </span>
-                      <span className="font-mono text-xl font-bold text-wano-cream block">
+                      <span className="font-mono text-xl font-bold text-slate-800 block">
                         {Number(stats.false || 0)}
                       </span>
                     </div>
@@ -305,16 +297,16 @@ export default function FormAnalyticsPage() {
 
                       return (
                         <div key={ratingStar} className="flex items-center gap-3">
-                          <span className="text-[10px] font-bold font-heading text-wano-gold w-12 shrink-0">
+                          <span className="text-[10px] font-bold font-sans text-blue-600 w-12 shrink-0">
                             ⭐ {ratingStar} Star
                           </span>
-                          <div className="flex-1 h-2 bg-ocean-deep rounded-full overflow-hidden border border-ocean-surface/35">
+                          <div className="flex-1 h-2 bg-slate-50 rounded-full overflow-hidden border border-slate-200/35">
                             <div
-                              className="h-full bg-wano-gold rounded-full"
+                              className="h-full bg-blue-600 rounded-full"
                               style={{ width: `${percent}%` }}
                             />
                           </div>
-                          <span className="text-[10px] font-mono text-wano-cream/45 w-12 text-right shrink-0">
+                          <span className="text-[10px] font-mono text-slate-800/45 w-12 text-right shrink-0">
                             {countNum} ({percent}%)
                           </span>
                         </div>
@@ -324,10 +316,10 @@ export default function FormAnalyticsPage() {
                 ) : stats._recentResponses ? (
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono text-wano-cream/50 uppercase">
+                      <span className="text-[10px] font-mono text-slate-800/50 uppercase">
                         Recent Responses
                       </span>
-                      <span className="bg-wano-gold/10 border border-wano-gold/25 px-2 py-0.5 rounded-lg text-[9px] font-mono font-bold text-wano-gold">
+                      <span className="bg-blue-600/10 border border-blue-600/25 px-2 py-0.5 rounded-lg text-[9px] font-mono font-bold text-blue-600">
                         {stats._totalCount} total
                       </span>
                     </div>
@@ -335,7 +327,7 @@ export default function FormAnalyticsPage() {
                       {(stats._recentResponses as string[]).map((response: string, idx: number) => (
                         <div
                           key={idx}
-                          className="bg-ocean-deep/55 border border-ocean-surface/30 px-3 py-2 rounded-xl text-[11px] text-wano-cream/80 break-words"
+                          className="bg-slate-50/55 border border-slate-200/30 px-3 py-2 rounded-xl text-[11px] text-slate-800/80 break-words"
                         >
                           {response}
                         </div>
@@ -343,8 +335,8 @@ export default function FormAnalyticsPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="py-6 text-center text-[10px] text-wano-cream/30 italic">
-                    Freeform answers captured. View them on the "Treasures Collected" tab.
+                  <div className="py-6 text-center text-[10px] text-slate-800/30 italic">
+                    Freeform answers captured. View them on the "Responses" tab.
                   </div>
                 )}
               </div>

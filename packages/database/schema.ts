@@ -151,6 +151,7 @@ export const forms = pgTable("forms", {
   visibility: formVisibilityEnum("visibility").default("public").notNull(),
   themeId: uuid("theme_id").references(() => formThemes.id, { onDelete: "set null" }),
   themeName: varchar("theme_name", { length: 50 }).default("wano").notNull(),
+  themeConfig: jsonb("theme_config"),
   submitButtonText: varchar("submit_button_text", { length: 255 }).default("Submit"),
   successMessage: text("success_message"),
   redirectUrl: text("redirect_url"),
@@ -161,6 +162,22 @@ export const forms = pgTable("forms", {
   expiresAt: timestamp("expires_at"),
   isArchived: boolean("is_archived").default(false).notNull(),
   isMultiPage: boolean("is_multi_page").default(false).notNull(),
+  interviewEnabled: boolean("interview_enabled").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at")
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+
+// Reusable account-owned designs. Applying one copies its configuration into a form.
+export const savedFormDesigns = pgTable("saved_form_designs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 100 }).notNull(),
+  config: jsonb("config").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at")
     .defaultNow()
@@ -560,3 +577,82 @@ export const emailVerificationsRelations = relations(emailVerifications, ({ one 
     references: [users.id],
   }),
 }));
+
+// AI reservations enforce a per-user daily quota across concurrent server instances.
+export const aiUsage = pgTable("ai_usage", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  provider: varchar("provider", { length: 30 }).notNull(),
+  model: varchar("model", { length: 150 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull(),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+  estimatedCostMicros: integer("estimated_cost_micros"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export const aiDraftSaves = pgTable(
+  "ai_draft_saves",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").notNull(),
+    payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+    formId: uuid("form_id")
+      .notNull()
+      .references(() => forms.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.requestId] })],
+);
+
+export const formSuites = pgTable("form_suites", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 255 }).notNull(),
+  description: text("description"),
+  promptSummary: text("prompt_summary"),
+  designConfig: jsonb("design_config"),
+  workflowEdges: jsonb("workflow_edges").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at")
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+
+export const formSuiteMembers = pgTable(
+  "form_suite_members",
+  {
+    suiteId: uuid("suite_id")
+      .notNull()
+      .references(() => formSuites.id, { onDelete: "cascade" }),
+    formId: uuid("form_id")
+      .notNull()
+      .references(() => forms.id, { onDelete: "cascade" }),
+    stageKey: varchar("stage_key", { length: 80 }).notNull(),
+    stageOrder: integer("stage_order").notNull(),
+    stageRole: varchar("stage_role", { length: 120 }).notNull(),
+    nextFormId: uuid("next_form_id").references(() => forms.id, { onDelete: "set null" }),
+    handoffParams: jsonb("handoff_params"),
+  },
+  (table) => [primaryKey({ columns: [table.suiteId, table.formId] })],
+);
+
+export const aiSuiteSaves = pgTable(
+  "ai_suite_saves",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").notNull(),
+    payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+    suiteId: uuid("suite_id")
+      .notNull()
+      .references(() => formSuites.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.requestId] })],
+);

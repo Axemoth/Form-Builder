@@ -5,7 +5,16 @@ import { sessions, users } from "@repo/database/schema";
 
 import { createContext } from "./context";
 
-export const tRPCContext = initTRPC.meta<OpenApiMeta>().context<typeof createContext>().create({});
+export const tRPCContext = initTRPC.meta<OpenApiMeta>().context<typeof createContext>().create({
+  errorFormatter({ error, shape }) {
+    if (!["production", "prod"].includes(process.env.NODE_ENV ?? "")) return shape;
+    const { stack: _stack, ...data } = shape.data;
+    const message = error.code === "INTERNAL_SERVER_ERROR"
+      ? "Something went wrong. Please try again."
+      : shape.message;
+    return { ...shape, message, data };
+  },
+});
 
 export const router = tRPCContext.router;
 

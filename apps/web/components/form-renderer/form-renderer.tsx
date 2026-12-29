@@ -1,12 +1,21 @@
-import { useState, useEffect } from "react";
+import { DEFAULT_FORM_COPY, type FormDesign } from "@repo/trpc/shared/design";
+import { fieldDesignStyle } from "./custom-form-frame";
+import { Heart } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import * as z from "zod";
+import {
+  buildFormSchema,
+  getFirstInvalidStep,
+  getVisibleFields,
+  resolveVisibleStep,
+} from "./form-validation";
 import { Anchor, CheckCircle2, Compass, Loader2, Sparkles, Shield } from "lucide-react";
 import { trpc } from "~/trpc/client";
 import { toast } from "sonner";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
+import { ProfessionalInput } from "./professional-theme";
 import { BatLogo } from "~/components/ui/bat-logo";
 import {
   ThemedInput,
@@ -47,25 +56,56 @@ interface FormField {
   validations?: any;
 }
 
-interface FormRendererProps {
-  form: {
-    id: string;
-    title: string;
-    description: string | null;
-    submitButtonText: string | null;
-    successMessage: string | null;
-    redirectUrl: string | null;
-    requireEmail: boolean;
-    fields: FormField[];
-    themeName?: string;
-    notifyRespondent?: boolean;
-    isMultiPage?: boolean;
-  };
-  password?: string;
+export interface FormRendererForm {
+  id: string;
+  title: string;
+  description: string | null;
+  submitButtonText: string | null;
+  successMessage: string | null;
+  redirectUrl: string | null;
+  requireEmail: boolean;
+  fields: FormField[];
+  themeName?: string;
+  themeConfig?: FormDesign | null;
+  notifyRespondent?: boolean;
+  isMultiPage?: boolean;
+  interviewEnabled?: boolean;
 }
 
-export function FormRenderer({ form, password }: FormRendererProps) {
+export function handoffDestination(
+  redirectUrl: string,
+  handoff: { ticket: string; target: string; values: Record<string,unknown> } | null,
+): string {
+  if (!handoff || !redirectUrl.startsWith("/f/")) return redirectUrl;
+  try {
+    sessionStorage.setItem("axeform:next", JSON.stringify({ ...handoff, expires: Date.now() + 1800000 }));
+  } catch {
+    // Private browsing can disable storage. The next form still works without prefill.
+  }
+  return redirectUrl;
+}
+
+interface FormRendererProps {
+  ticket?: string;
+  form: FormRendererForm;
+  password?: string;
+  demo?: boolean;
+  initialValues?: Record<string, any>;
+  initialEmail?: string;
+  onValuesChange?: (values: Record<string, any>, email: string) => void;
+}
+
+export function FormRenderer({
+  form,
+  password,
+  ticket,
+  demo = false,
+  initialValues,
+  initialEmail,
+  onValuesChange,
+}: FormRendererProps) {
   const themeName = form.themeName || "wano";
+  const customCopy = themeName === "custom" ? form.themeConfig?.copy : undefined;
   const isStark = themeName === "stark";
   const isBatman = themeName === "batman";
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -75,219 +115,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
 
   const submitMutation = trpc.form.submitFormResponse.useMutation();
 
-  // 1. DYNAMIC SCHEMAS COMPILATION PIPELINE
-  // We formulate a dynamic Zod validator for our form answers
-  const formSchemaShape: Record<string, z.ZodTypeAny> = {};
-
-  // Email collector field (if required by Captain's ship log)
-  if (form.requireEmail) {
-    formSchemaShape["respondentEmail"] = z.string().email("Please declare a valid email address.");
-  } else {
-    formSchemaShape["respondentEmail"] = z
-      .string()
-      .email("Invalid email address.")
-      .optional()
-      .or(z.literal(""));
-  }
-
-  // Register email copy checkbox choice
-  formSchemaShape["emailMeCopy"] = z.boolean().default(false);
-
-  // Map each individual question field
-  form.fields.forEach((field) => {
-    let schema: z.ZodTypeAny = z.any();
-
-    switch (field.type) {
-      case "short_text":
-      case "long_text": {
-        let txtSchema: z.ZodTypeAny = z.string();
-
-        // Add dynamic bounds constraints
-        const bounds = field.validations;
-        if (bounds) {
-          if (typeof bounds.minLength === "number") {
-            txtSchema = (txtSchema as z.ZodString).min(
-              bounds.minLength,
-              `Answer must be at least ${bounds.minLength} characters.`,
-            );
-          }
-          if (typeof bounds.maxLength === "number") {
-            txtSchema = (txtSchema as z.ZodString).max(
-              bounds.maxLength,
-              `Answer cannot exceed ${bounds.maxLength} characters.`,
-            );
-          }
-          if (typeof bounds.pattern === "string" && bounds.pattern.trim() !== "") {
-            try {
-              const regex = new RegExp(bounds.pattern);
-              txtSchema = (txtSchema as z.ZodString).regex(
-                regex,
-                "Input does not match expected format pattern.",
-              );
-            } catch (e) {
-              console.warn("Invalid regex pattern in validations: ", bounds.pattern);
-            }
-          }
-        }
-
-        if (field.required) {
-          txtSchema = (txtSchema as z.ZodString).min(1, "This question requires an answer.");
-        } else {
-          txtSchema = txtSchema.optional().or(z.literal(""));
-        }
-        schema = txtSchema;
-        break;
-      }
-
-      case "email": {
-        let emailSchema: z.ZodTypeAny = z.string();
-        if (field.required) {
-          emailSchema = (emailSchema as z.ZodString)
-            .email("Please enter a valid email address.")
-            .min(1, "This question requires an answer.");
-        } else {
-          emailSchema = (emailSchema as z.ZodString)
-            .email("Invalid email.")
-            .optional()
-            .or(z.literal(""));
-        }
-        schema = emailSchema;
-        break;
-      }
-
-      case "number": {
-        const bounds = field.validations;
-
-        const numSchema = z
-          .number()
-          .refine((val) => !isNaN(val), { message: "Must be a number." })
-          .refine(
-            (val) => {
-              if (bounds && typeof bounds.min === "number") {
-                return val >= bounds.min;
-              }
-              return true;
-            },
-            { message: `Value must be at least ${bounds?.min}.` },
-          )
-          .refine(
-            (val) => {
-              if (bounds && typeof bounds.max === "number") {
-                return val <= bounds.max;
-              }
-              return true;
-            },
-            { message: `Value cannot exceed ${bounds?.max}.` },
-          );
-
-        schema = z.preprocess(
-          (val) => {
-            if (val === "" || val === undefined || val === null) {
-              return undefined;
-            }
-            return Number(val);
-          },
-          field.required ? numSchema : numSchema.optional().nullable(),
-        );
-        break;
-      }
-
-      case "single_select": {
-        let selSchema: z.ZodTypeAny = z.string();
-        if (field.required) {
-          selSchema = (selSchema as z.ZodString).min(1, "Please select one choice.");
-        } else {
-          selSchema = selSchema.optional().or(z.literal(""));
-        }
-        schema = selSchema;
-        break;
-      }
-
-      case "multi_select": {
-        let multiSchema: z.ZodTypeAny = z.array(z.string());
-        if (field.required) {
-          multiSchema = (multiSchema as z.ZodArray<z.ZodString>).min(
-            1,
-            "Please pick at least one option.",
-          );
-        } else {
-          multiSchema = multiSchema.optional();
-        }
-        schema = multiSchema;
-        break;
-      }
-
-      case "checkbox": {
-        let chkSchema: z.ZodTypeAny = z.boolean();
-        if (field.required) {
-          chkSchema = chkSchema.refine(
-            (val) => val === true,
-            "You must check this box to proceed.",
-          );
-        } else {
-          chkSchema = chkSchema.optional();
-        }
-        schema = chkSchema;
-        break;
-      }
-
-      case "rating": {
-        if (field.required) {
-          schema = z.number().min(1, "Please specify a rating between 1 and 5.").max(5);
-        } else {
-          schema = z.number().optional().nullable();
-        }
-        break;
-      }
-
-      case "date": {
-        let dateSchema: z.ZodTypeAny = z.string();
-
-        const validateDate = (val: any) => {
-          if (!val) return true;
-          return !isNaN(Date.parse(String(val)));
-        };
-
-        if (field.required) {
-          dateSchema = (dateSchema as z.ZodString)
-            .min(1, "Please select a date.")
-            .refine(validateDate, { message: "Please enter a valid date." });
-        } else {
-          dateSchema = dateSchema
-            .optional()
-            .or(z.literal(""))
-            .refine((val) => !val || validateDate(val), { message: "Please enter a valid date." });
-        }
-        schema = dateSchema;
-        break;
-      }
-
-      default:
-        schema = z.any();
-    }
-
-    formSchemaShape[field.id] = schema;
-  });
-
-  let mainSchema = z.object(formSchemaShape);
-
-  // If email is not mandatory, validate that it is entered if user opts in for copy
-  if (!form.requireEmail) {
-    mainSchema = mainSchema.refine(
-      (data: any) => {
-        if (data.emailMeCopy && !data.respondentEmail) {
-          return false;
-        }
-        return true;
-      },
-      {
-        message: "Please enter your email to receive a copy of your responses.",
-        path: ["respondentEmail"],
-      },
-    ) as any;
-  }
-
-  type FormValues = z.infer<typeof mainSchema>;
+  type FormValues = Record<string, any>;
 
   const {
     control,
@@ -297,45 +125,54 @@ export function FormRenderer({ form, password }: FormRendererProps) {
     trigger,
     formState: { errors },
   } = useForm<FormValues>({
-    resolver: zodResolver(mainSchema),
+    mode: "onChange",
+    resolver: (values, context, options) =>
+      zodResolver(buildFormSchema(form, values, customCopy))(values, context, options),
     defaultValues: {
       emailMeCopy: false,
-      respondentEmail: "",
+      respondentEmail: initialEmail || "",
+      ...Object.fromEntries(
+        form.fields.map((field) => [
+          field.id,
+          initialValues && initialValues[field.id] !== undefined
+            ? initialValues[field.id]
+            : field.type === "multi_select"
+              ? []
+              : field.type === "checkbox"
+                ? false
+                : field.type === "rating"
+                  ? undefined
+                  : "",
+        ]),
+      ),
     } as any,
   });
 
   // Watch all values to resolve Observation Haki (conditional logic branching)
   const watchedValues = watch();
-
-  // 2. OBSERVATION HAKI CONDITIONAL LOGIC CHECKER
-  const isFieldVisible = (field: FormField) => {
-    if (!field.validations || typeof field.validations !== "object") {
-      return true;
+  const submittedRedirectRef = useRef<string | null>(null);
+  const onValuesChangeRef = useRef(onValuesChange);
+  const lastBroadcastRef = useRef<string>("");
+  useLayoutEffect(() => {
+    onValuesChangeRef.current = onValuesChange;
+  });
+  useEffect(() => {
+    const cb = onValuesChangeRef.current;
+    if (!cb) return;
+    const fieldValues: Record<string, any> = {};
+    for (const field of form.fields) {
+      const value = watchedValues[field.id];
+      if (value !== undefined) fieldValues[field.id] = value;
     }
+    const email =
+      typeof watchedValues.respondentEmail === "string" ? watchedValues.respondentEmail : "";
+    const snapshot = JSON.stringify({ fieldValues, email });
+    if (snapshot === lastBroadcastRef.current) return;
+    lastBroadcastRef.current = snapshot;
+    cb(fieldValues, email);
+  });
 
-    const logic = field.validations.logic;
-    if (!logic || typeof logic !== "object") {
-      return true;
-    }
-
-    const dependFieldId = logic.fieldId;
-    const expectedValue = logic.value;
-
-    const actualValue = watchedValues[dependFieldId];
-    if (actualValue === undefined) {
-      return false;
-    }
-
-    // Array support (for checkboxes or multi select matching)
-    if (Array.isArray(actualValue)) {
-      return actualValue.includes(expectedValue);
-    }
-
-    return String(actualValue) === String(expectedValue);
-  };
-
-  // Compile visible fields
-  const visibleFields = form.fields.filter(isFieldVisible);
+  const visibleFields = getVisibleFields(form.fields, watchedValues);
 
   // Helper to render type-specific inputs cleanly
   const renderFieldInput = (field: FormField, val: any, onChange: any, onBlur: any) => {
@@ -471,7 +308,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
           >
             {isStark
               ? `Unknown telemetry channel: ${field.type}`
-              : `Unknown field coordinate type: ${field.type}`}
+              : `Unknown field type: ${field.type}`}
           </p>
         );
     }
@@ -493,7 +330,11 @@ export function FormRenderer({ form, password }: FormRendererProps) {
     visibleFields.forEach((field) => {
       const val = watchedValues[field.id];
       const isBlank =
-        val === undefined || val === null || val === "" || (Array.isArray(val) && val.length === 0);
+        val === undefined ||
+        val === null ||
+        val === "" ||
+        (field.type === "checkbox" && val === false) ||
+        (Array.isArray(val) && val.length === 0);
 
       if (!isBlank) {
         answeredCount++;
@@ -506,12 +347,22 @@ export function FormRenderer({ form, password }: FormRendererProps) {
 
   const stepsCount = visibleFields.length + (form.requireEmail ? 1 : 0);
   const safeCurrentStep = Math.min(currentStep, Math.max(0, stepsCount - 1));
-
-  const [lastStepChangeTime, setLastStepChangeTime] = useState(0);
-
-  useEffect(() => {
-    setLastStepChangeTime(Date.now());
-  }, [currentStep]);
+  const stepIds = [
+    ...(form.requireEmail ? ["respondentEmail"] : []),
+    ...visibleFields.map((field) => field.id),
+  ];
+  const stepKey = JSON.stringify(stepIds);
+  const previousSteps = useRef({ key: stepKey, ids: stepIds, index: safeCurrentStep });
+  useLayoutEffect(() => {
+    const previous = previousSteps.current;
+    const ids = JSON.parse(stepKey) as string[];
+    const nextIndex =
+      previous.key === stepKey
+        ? safeCurrentStep
+        : resolveVisibleStep(previous.ids, ids, previous.index);
+    previousSteps.current = { key: stepKey, ids, index: nextIndex };
+    if (nextIndex !== currentStep) setCurrentStep(nextIndex);
+  }, [stepKey, currentStep, safeCurrentStep]);
 
   const progressPercent = form.isMultiPage
     ? stepsCount > 0
@@ -519,11 +370,13 @@ export function FormRenderer({ form, password }: FormRendererProps) {
       : 0
     : computeProgress();
 
-  const handleNext = async () => {
+  const handleNext = async (event?: React.SyntheticEvent) => {
+    // Advancing may replace this button with Submit before the click's default action runs.
+    event?.preventDefault();
     if (form.requireEmail && safeCurrentStep === 0) {
       const isValid = await trigger("respondentEmail");
       if (isValid) {
-        setCurrentStep((prev) => prev + 1);
+        setCurrentStep(safeCurrentStep + 1);
       }
     } else {
       const activeFieldIdx = form.requireEmail ? safeCurrentStep - 1 : safeCurrentStep;
@@ -531,7 +384,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
       if (activeField) {
         const isValid = await trigger(activeField.id);
         if (isValid) {
-          setCurrentStep((prev) => prev + 1);
+          setCurrentStep(safeCurrentStep + 1);
         }
       }
     }
@@ -539,6 +392,10 @@ export function FormRenderer({ form, password }: FormRendererProps) {
 
   // 4. SUBMIT ACTION
   const onSubmit = async (values: FormValues) => {
+    if (demo) {
+      setIsSubmitted(true);
+      return;
+    }
     try {
       const answers: Array<{ fieldId: string; value: any }> = [];
 
@@ -559,6 +416,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
 
       const result = await submitMutation.mutateAsync({
         formId: form.id,
+        ticket,
         password,
         respondentEmail:
           typeof respondentEmailValue === "string" && respondentEmailValue
@@ -569,7 +427,6 @@ export function FormRenderer({ form, password }: FormRendererProps) {
         metadata: {
           ipHash: "respondent-ip-hash",
           userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "unknown-navigator",
-          country: "Grand Line",
           completionTime,
           referrer: typeof document !== "undefined" ? document.referrer : "",
         },
@@ -580,24 +437,239 @@ export function FormRenderer({ form, password }: FormRendererProps) {
         setSuccessResponseId(result.responseId);
 
         // Auto-redirect if designated
-        if (form.redirectUrl) {
-          toast.success("Redirecting your ship to custom ports...");
+        if (result.redirectUrl) {
+          const destination = handoffDestination(result.redirectUrl, result.handoff);
+          submittedRedirectRef.current = destination;
+          if (!customCopy) toast.success("Response saved. Opening the next page…");
           setTimeout(() => {
             if (typeof window !== "undefined") {
-              window.location.href = form.redirectUrl!;
+              window.location.href = destination;
             }
-          }, 3500);
+          }, 1000);
         }
       } else {
-        toast.error(result.message || "Submission rejected by the backend.");
+        toast.error(
+          customCopy?.submitError || result.message || "Submission rejected by the backend.",
+        );
       }
     } catch (err: any) {
       console.error(err);
-      toast.error(err.message || "Storm damage: Failed to transmit responses.");
+      toast.error(
+        customCopy?.submitError || err.message || "Could not submit your answers. Please try again.",
+      );
+    }
+  };
+
+  const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    if (form.isMultiPage && safeCurrentStep < stepsCount - 1) {
+      event.preventDefault();
+      void handleNext();
+    } else {
+      void handleSubmit(onSubmit, (submissionErrors) => {
+        if (customCopy?.invalidFields) toast.error(customCopy.invalidFields);
+        if (!form.isMultiPage) return;
+        const invalidStep = getFirstInvalidStep(
+          visibleFields.map((field) => field.id),
+          submissionErrors,
+          form.requireEmail,
+        );
+        if (invalidStep !== undefined) setCurrentStep(invalidStep);
+      })(event);
     }
   };
 
   const isPending = submitMutation.isPending;
+
+  // Presentation-only branch: shares the original schema, state, submission, and navigation.
+  if (isStark || isBatman || themeName === "custom") {
+    const design = themeName === "custom" ? form.themeConfig : null;
+    if (isSubmitted)
+      return (
+        <div className="professional-success" role="status">
+          <span className="professional-success-icon">
+            {design?.states.successIcon === "heart" ? (
+              <Heart size={30} />
+            ) : design?.states.successIcon === "sparkles" ? (
+              <Sparkles size={30} />
+            ) : (
+              <CheckCircle2 size={30} />
+            )}
+          </span>
+          <span className="professional-eyebrow">
+            {customCopy?.responseReceived || "RESPONSE RECEIVED"}
+          </span>
+          <h2>{design?.states.successHeading || "Thank you for sharing."}</h2>
+          <p>
+            {design?.states.successMessage ||
+              form.successMessage ||
+              "Your response has been submitted successfully."}
+          </p>
+          {submittedRedirectRef.current && (
+            <button
+              className="professional-submit"
+              onClick={() => {
+                window.location.href = submittedRedirectRef.current!;
+              }}
+            >
+              {submittedRedirectRef.current.startsWith("/f/") ? "Continue to the next form" : customCopy?.successAction || "Continue"}
+            </button>
+          )}
+          {successResponseId && <span className="professional-receipt">
+            {customCopy?.reference || "Reference"}: {successResponseId}
+          </span>}
+        </div>
+      );
+    const showEmail = form.requireEmail && (!form.isMultiPage || safeCurrentStep === 0);
+    const activeIndex = form.requireEmail ? safeCurrentStep - 1 : safeCurrentStep;
+    const displayedFields = form.isMultiPage
+      ? visibleFields.filter((_, index) => index === activeIndex)
+      : visibleFields;
+    return (
+      <form onSubmit={handleFormSubmit} className="professional-question-form" noValidate>
+        <div className="professional-progress">
+          <div>
+            <span>
+              {form.isMultiPage
+                ? customCopy
+                  ? `${customCopy.response} ${safeCurrentStep + 1} / ${Math.max(1, stepsCount)}`
+                  : `Step ${safeCurrentStep + 1} of ${Math.max(1, stepsCount)}`
+                : customCopy?.response || "Your response"}
+            </span>
+            <span>
+              {customCopy
+                ? `${customCopy.answerProgress}: ${progressPercent}%`
+                : `${progressPercent}% complete`}
+            </span>
+          </div>
+          <progress
+            value={progressPercent}
+            max={100}
+            aria-label={customCopy?.answerProgress || "Form completion"}
+          />
+          {design?.progress.style === "steps" && (
+            <div className="custom-progress-track" aria-hidden="true">
+              {Array.from(
+                {
+                  length: Math.max(
+                    1,
+                    Math.min(12, form.isMultiPage ? stepsCount : visibleFields.length),
+                  ),
+                },
+                (_, index) => (
+                  <span
+                    key={index}
+                    data-complete={
+                      ((index + 1) /
+                        Math.max(1, form.isMultiPage ? stepsCount : visibleFields.length)) *
+                        100 <=
+                      progressPercent
+                    }
+                  />
+                ),
+              )}
+            </div>
+          )}
+        </div>
+        {showEmail && (
+          <ProfessionalInput
+            label={customCopy?.respondentEmail || "Email address"}
+            type="email"
+            placeholder={customCopy?.emailPlaceholder || "you@example.com"}
+            required
+            error={errors.respondentEmail?.message as string}
+            {...register("respondentEmail")}
+          />
+        )}
+        {displayedFields.map((field) => (
+          <div
+            key={field.id}
+            className="professional-question"
+            style={fieldDesignStyle(design?.fieldOverrides[field.id])}
+          >
+            <Controller
+              control={control}
+              name={field.id as any}
+              render={({ field: { onChange, onBlur, value } }) =>
+                renderFieldInput(field, value, onChange, onBlur)
+              }
+            />
+          </div>
+        ))}
+        {form.fields.length === 0 && (
+          <p className="professional-empty">
+            {customCopy?.emptyForm || "This form has no questions yet."}
+          </p>
+        )}
+        {form.notifyRespondent && (!form.isMultiPage || safeCurrentStep === stepsCount - 1) && (
+          <div className="professional-copy-panel">
+            <Controller
+              control={control}
+              name="emailMeCopy"
+              render={({ field }) => (
+                <label className="professional-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={!!field.value}
+                    onChange={(e) => field.onChange(e.target.checked)}
+                  />
+                  <span>{customCopy?.emailCopy || "Email me a copy of my response"}</span>
+                </label>
+              )}
+            />
+            {!form.requireEmail && !!watch("emailMeCopy") && (
+              <ProfessionalInput
+                label={customCopy?.respondentEmail || "Email address"}
+                type="email"
+                placeholder={customCopy?.emailPlaceholder || "you@example.com"}
+                required
+                error={errors.respondentEmail?.message as string}
+                {...register("respondentEmail")}
+              />
+            )}
+          </div>
+        )}
+        <div className="professional-form-actions">
+          <span>* {customCopy?.requiredHint || "Required fields"}</span>
+          <div>
+            {form.isMultiPage && safeCurrentStep > 0 && (
+              <button
+                type="button"
+                className="professional-back"
+                onClick={() => setCurrentStep(safeCurrentStep - 1)}
+              >
+                {customCopy?.back || "Back"}
+              </button>
+            )}
+            {form.isMultiPage && safeCurrentStep < stepsCount - 1 ? (
+              <button type="button" className="professional-submit" onClick={handleNext}>
+                {customCopy?.next || "Continue"} <span aria-hidden="true">→</span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="professional-submit"
+                disabled={isPending || form.fields.length === 0}
+              >
+                {isPending ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    {customCopy?.submitting || "Submitting…"}
+                  </>
+                ) : (
+                  <>
+                    {customCopy?.submit && customCopy.submit !== DEFAULT_FORM_COPY.submit
+                      ? customCopy.submit
+                      : form.submitButtonText || customCopy?.submit || "Submit response"}
+                    <span aria-hidden="true">→</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+      </form>
+    );
+  }
 
   // SUCCESS CHEST TEMPLATE VIEW
   if (isSubmitted) {
@@ -739,7 +811,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
             ) : (
               <>
                 <CheckCircle2 className="w-8 h-8 text-fruit-glow animate-pulse" />
-                Treasure Logged!
+                Response submitted
               </>
             )}
           </h2>
@@ -758,15 +830,17 @@ export function FormRenderer({ form, password }: FormRendererProps) {
                 ? "Secure Gotham Com-Link transmission complete: Intel package has been encrypted and stored in the Batcomputer mainframe."
                 : isStark
                   ? "Stark secure network interface: Data package compiled, encrypted, and successfully stored in database storage cores."
-                  : "Thank you! Your survey coordinates have been safely locked inside our treasure chest and added to the sea charts.")}
+                  : "Thank you! We received your answers.")}
           </p>
         </div>
 
-        {form.redirectUrl && (
+        {submittedRedirectRef.current && (
           <div className="pt-4 animate-pulse">
             <Button
               onClick={() => {
-                if (typeof window !== "undefined") window.location.href = form.redirectUrl!;
+                if (typeof window !== "undefined") {
+                  window.location.href = submittedRedirectRef.current!;
+                }
               }}
               className={cn(
                 "flex items-center gap-2 mx-auto rounded-xl",
@@ -795,7 +869,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
               ) : (
                 <>
                   <Compass className="w-4 h-4 text-wano-gold" />
-                  Set Sail Now
+                  Continue
                 </>
               )}
             </Button>
@@ -813,7 +887,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
                   : "text-wano-cream/30 font-mono",
             )}
           >
-            Logged Response UUID: {successResponseId}
+            Response ID: {successResponseId}
           </p>
         </div>
       </div>
@@ -821,7 +895,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-8 animate-fadeIn select-none">
+    <form onSubmit={handleFormSubmit} className="space-y-8 animate-fadeIn select-none">
       {/* 1. Log Pose / Telemetry HUD Progress bar */}
       <div
         className={cn(
@@ -877,7 +951,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
               ? "BAT-TRACKER SYSTEMS SYNC"
               : isStark
                 ? "SYSTEM TELEMETRY SYNCHRONIZED"
-                : "Log Pose Alignment"}
+                : "Progress"}
           </span>
         </div>
 
@@ -941,7 +1015,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
                       ? "OPERATOR ACCESS KEY (EMAIL ADDRESS)"
                       : isStark
                         ? "OPERATOR SECURITY IDENTIFICATION (EMAIL)"
-                        : "Captain's Identity (Your Email Address)"
+                        : "Your email address"
                   }
                   required
                   themeName={themeName}
@@ -1002,7 +1076,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
                       ? "OPERATOR ACCESS KEY (EMAIL ADDRESS)"
                       : isStark
                         ? "OPERATOR SECURITY IDENTIFICATION (EMAIL)"
-                        : "Captain's Identity (Your Email Address)"
+                        : "Your email address"
                   }
                   required
                   themeName={themeName}
@@ -1084,7 +1158,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
                   style={{ animationDuration: "20s" }}
                 />
                 <p className="text-xs font-heading">
-                  No Devil Fruit fields discovered on this island yet.
+                  This form has no questions yet.
                 </p>
               </>
             )}
@@ -1162,18 +1236,14 @@ export function FormRenderer({ form, password }: FormRendererProps) {
                 : "text-wano-cream/30 font-mono",
           )}
         >
-          {isBatman
-            ? "🔒 SECURE GOTHAM COM-LINK PORT ACTIVE."
-            : isStark
-              ? "🔒 SECURE SEC-NET COM-LINK ACTIVE."
-              : "🔒 Encrypted cargo transmission active."}
+          Check your answers before submitting.
         </span>
 
         <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
           {form.isMultiPage && safeCurrentStep > 0 && (
             <Button
               type="button"
-              onClick={() => setCurrentStep((prev) => prev - 1)}
+              onClick={() => setCurrentStep(safeCurrentStep - 1)}
               className={cn(
                 "transition-all duration-300 rounded-xl font-bold px-5 h-12 text-xs flex items-center justify-center gap-2 border select-none hover:scale-[1.02]",
                 isBatman
@@ -1205,9 +1275,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
           ) : (
             <Button
               type="submit"
-              disabled={
-                isPending || form.fields.length === 0 || Date.now() - lastStepChangeTime < 400
-              }
+              disabled={isPending || form.fields.length === 0}
               className={cn(
                 "transition-all duration-300",
                 isBatman
@@ -1231,7 +1299,7 @@ export function FormRenderer({ form, password }: FormRendererProps) {
                 ) : (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin text-wano-cream" />
-                    Logging cargo...
+                    Submitting…
                   </>
                 )
               ) : isBatman ? (

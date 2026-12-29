@@ -17,8 +17,8 @@
     "@trpc/server": "^11.8.1",
     "bcryptjs": "^3.0.3",
     "express": "^5.2.1",
-    "nodemailer": "^8.0.7",
+    "nodemailer": "^11.4.1",
     "trpc-to-openapi": "^3.1.0",
-    "zod": "^4.3.5"
+    "zod": "^4.6.7"
   }
 }

@@ -49,7 +49,7 @@ const plans = [
     cta: "Contact Sales",
     popular: false,
     features: [
-      "Everything in First Mate",
+      "Everything in Professional",
       "API Access",
       "Custom Branding",
       "Team Collaboration",
@@ -66,13 +66,13 @@ export function PricingSection() {
   const [isAnnual, setIsAnnual] = useState(false);
 
   return (
-    <section id="pricing" className="relative py-24 px-6 md:px-12 bg-ocean-deep">
+    <section id="pricing" className="relative py-24 px-6 md:px-12 bg-slate-50">
       {/* Section Header */}
       <div className="max-w-7xl mx-auto text-center mb-16">
-        <h2 className="font-heading text-4xl md:text-5xl text-wano-cream mb-4">
-          Choose Your <span className="text-gradient-gold">Plan</span>
+        <h2 className="font-sans text-4xl md:text-5xl text-slate-800 mb-4">
+          Choose Your <span className="text-slate-950">Plan</span>
         </h2>
-        <p className="text-wano-cream/60 text-lg max-w-2xl mx-auto">
+        <p className="text-slate-800/60 text-lg max-w-2xl mx-auto">
           Every growing team needs the right tools. Pick the plan that matches your ambitions.
         </p>
 
@@ -81,7 +81,7 @@ export function PricingSection() {
           <span
             className={cn(
               "text-sm font-medium transition-colors",
-              !isAnnual ? "text-wano-cream" : "text-wano-cream/40",
+              !isAnnual ? "text-slate-800" : "text-slate-800/40",
             )}
           >
             Monthly
@@ -90,14 +90,12 @@ export function PricingSection() {
             onClick={() => setIsAnnual(!isAnnual)}
             className={cn(
               "relative w-14 h-7 rounded-full transition-all duration-300",
-              isAnnual
-                ? "bg-wano-crimson shadow-[0_0_15px_rgba(196,30,58,0.4)]"
-                : "bg-ocean-surface",
+              isAnnual ? "bg-blue-600 shadow-[0_0_15px_rgba(196,30,58,0.4)]" : "bg-slate-200",
             )}
           >
             <span
               className={cn(
-                "absolute top-0.5 left-0.5 w-6 h-6 rounded-full bg-wano-cream transition-transform duration-300",
+                "absolute top-0.5 left-0.5 w-6 h-6 rounded-full bg-slate-100 transition-transform duration-300",
                 isAnnual && "translate-x-7",
               )}
             />
@@ -105,13 +103,13 @@ export function PricingSection() {
           <span
             className={cn(
               "text-sm font-medium transition-colors",
-              isAnnual ? "text-wano-cream" : "text-wano-cream/40",
+              isAnnual ? "text-slate-800" : "text-slate-800/40",
             )}
           >
             Annual
           </span>
           {isAnnual && (
-            <span className="ml-2 text-xs font-semibold px-2.5 py-1 rounded-full bg-fruit-glow/20 text-fruit-glow border border-fruit-glow/30">
+            <span className="ml-2 text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-600/20 text-emerald-600 border border-emerald-600/30">
               Save 20%
             </span>
           )}
@@ -130,14 +128,14 @@ export function PricingSection() {
               className={cn(
                 "relative rounded-2xl p-8 flex flex-col transition-all duration-500",
                 plan.popular
-                  ? "bg-gradient-to-b from-ocean-mid via-ocean-mid to-ocean-deep border-2 border-wano-gold/50 scale-[1.02] md:scale-105 shadow-[0_0_40px_rgba(201,168,76,0.15)]"
-                  : "bg-ocean-mid/80 border border-ocean-surface/50 hover:border-ocean-light/50",
+                  ? "bg-gradient-to-b from-white via-white to-slate-50 border-2 border-blue-600/50 scale-[1.02] md:scale-105 shadow-[0_0_40px_rgba(201,168,76,0.15)]"
+                  : "bg-white/80 border border-slate-200/50 hover:border-slate-400/50",
               )}
             >
               {/* Popular Badge */}
               {plan.popular && (
                 <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-                  <div className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-gradient-to-r from-wano-gold to-wano-gold-light text-ocean-deep text-xs font-bold uppercase tracking-wider shadow-lg">
+                  <div className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-gradient-to-r from-blue-600 to-blue-700 text-slate-50 text-xs font-bold uppercase tracking-wider shadow-lg">
                     <Crown className="w-3.5 h-3.5" />
                     Most Popular
                   </div>
@@ -150,27 +148,27 @@ export function PricingSection() {
                   className={cn(
                     "w-12 h-12 rounded-xl flex items-center justify-center",
                     plan.popular
-                      ? "bg-wano-gold/20 text-wano-gold"
-                      : "bg-ocean-surface/50 text-wano-cream/70",
+                      ? "bg-blue-600/20 text-blue-600"
+                      : "bg-slate-200/50 text-slate-800/70",
                   )}
                 >
                   <Icon className="w-6 h-6" />
                 </div>
-                <h3 className="font-heading text-xl text-wano-cream">{plan.name}</h3>
+                <h3 className="font-sans text-xl text-slate-800">{plan.name}</h3>
               </div>
 
               {/* Description */}
-              <p className="text-wano-cream/50 text-sm mb-6">{plan.description}</p>
+              <p className="text-slate-800/50 text-sm mb-6">{plan.description}</p>
 
               {/* Price */}
               <div className="mb-8">
                 <div className="flex items-baseline gap-1">
-                  <span className="text-5xl font-bold text-wano-cream font-heading">${price}</span>
-                  {price > 0 && <span className="text-wano-cream/40 text-sm">/month</span>}
+                  <span className="text-5xl font-bold text-slate-800 font-sans">${price}</span>
+                  {price > 0 && <span className="text-slate-800/40 text-sm">/month</span>}
                 </div>
-                {price === 0 && <span className="text-wano-cream/40 text-sm">Free forever</span>}
+                {price === 0 && <span className="text-slate-800/40 text-sm">Free forever</span>}
                 {isAnnual && price > 0 && (
-                  <p className="text-fruit-glow/70 text-xs mt-1">Billed ${price * 12}/year</p>
+                  <p className="text-emerald-600/70 text-xs mt-1">Billed ${price * 12}/year</p>
                 )}
               </div>
 
@@ -179,8 +177,8 @@ export function PricingSection() {
                 className={cn(
                   "w-full py-6 rounded-xl text-base font-semibold mb-8 transition-all duration-300",
                   plan.popular
-                    ? "btn-crimson hover:shadow-[0_0_30px_rgba(196,30,58,0.4)]"
-                    : "btn-gold-outline",
+                    ? "workspace-primary hover:shadow-[0_0_30px_rgba(196,30,58,0.4)]"
+                    : "workspace-primary-outline",
                 )}
               >
                 {plan.cta}
@@ -193,10 +191,10 @@ export function PricingSection() {
                     <Check
                       className={cn(
                         "w-4 h-4 mt-0.5 shrink-0",
-                        plan.popular ? "text-wano-gold" : "text-fruit-glow/70",
+                        plan.popular ? "text-blue-600" : "text-emerald-600/70",
                       )}
                     />
-                    <span className="text-sm text-wano-cream/70">{feature}</span>
+                    <span className="text-sm text-slate-800/70">{feature}</span>
                   </li>
                 ))}
               </ul>
