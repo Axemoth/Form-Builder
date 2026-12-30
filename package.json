@@ -13,7 +13,7 @@
     "check-types": "turbo run check-types",
     "test:design": "node scripts/test-design.mjs",
     "test:review2": "pnpm --filter @repo/database exec tsx --test ../trpc/server/review2.test.ts",
-    "test:ai": "pnpm --filter @repo/database exec tsx --test ../trpc/server/ai.test.ts",
+    "test:ai": "pnpm --filter @repo/database exec tsx --test ../trpc/server/ai.test.ts ../trpc/server/ai-design.test.ts",
     "test:ai:integration": "node scripts/test-ai-integration.mjs",
     "test:audit": "node --test scripts/test-form-validation.mjs scripts/test-auth-state.mjs scripts/test-csv.mjs scripts/test-design-copy.mjs scripts/test-auth-session.mjs",
     "test:browser": "playwright test",

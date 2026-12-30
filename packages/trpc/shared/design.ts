@@ -113,6 +113,7 @@ export const designSchema = z
         eyebrow: z.string().max(100),
         logo: designAsset,
         cover: designAsset,
+        motif: z.enum(["none", "orbit", "botanical", "wave", "grid", "arch"]).optional(),
         logoWidth: z.number().int().min(40).max(300),
         align: z.enum(["left", "center", "right"]),
         footer: z.string().max(250),

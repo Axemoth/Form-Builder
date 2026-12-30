@@ -33,12 +33,14 @@ export function ProfessionalFormFrame({
   children,
   preview = false,
   themeConfig,
+  hasRequired = false,
 }: {
   themeName: string;
   title: string;
   description?: string | null;
   children: ReactNode;
   preview?: boolean;
+  hasRequired?: boolean;
   themeConfig?: FormDesign | null;
 }) {
   if (themeName === "custom")
@@ -47,6 +49,7 @@ export function ProfessionalFormFrame({
         title={title}
         description={description}
         config={themeConfig || undefined}
+        hasRequired={hasRequired}
         preview={preview}
       >
         {children}

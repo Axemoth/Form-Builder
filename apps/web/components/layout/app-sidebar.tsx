@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { replaceAuthSession } from "~/lib/auth-session";
+import { trpc } from "~/trpc/client";
 import {
   Sidebar,
   SidebarContent,
@@ -36,6 +37,7 @@ const administration = { name: "Administration", href: "/dashboard/admin", icon:
 export function AppSidebar() {
   const pathname = usePathname();
   const queryClient = useQueryClient();
+  const logout = trpc.auth.logout.useMutation();
   const { setOpenMobile } = useSidebar();
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -97,9 +99,14 @@ export function AppSidebar() {
               className="console-rail-button"
               tooltip="Sign out"
               aria-label="Sign out"
+              disabled={logout.isPending}
               onClick={async () => {
+                const token = localStorage.getItem("axeform_auth_token");
+                // Always clear this device, even when the network is unavailable.
+                await logout.mutateAsync().catch(() => undefined);
+                if (token !== localStorage.getItem("axeform_auth_token")) return;
                 await replaceAuthSession(queryClient, localStorage, null);
-                window.location.assign("/login");
+                window.location.replace("/login");
               }}
             >
               <LogOut size={18} aria-hidden="true" />

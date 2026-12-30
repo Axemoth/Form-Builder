@@ -65,6 +65,17 @@ const validationSchema = z
     )
       ctx.addIssue({ code: "custom", message: "Invalid validation bounds" });
   });
+
+// Compiler citations belong to the editor. Keep them out of model requests,
+// leaving every other field for the proposal schema's normal strict checks.
+export function projectAiValidation(value: unknown): z.infer<typeof validationSchema> {
+  if (value == null) return {};
+  const rules = value as z.infer<typeof validationSchema> & { sourceCitation?: unknown };
+  if (!Object.hasOwn(rules, "sourceCitation")) return rules;
+  const { sourceCitation: _citation, ...validation } = rules;
+  return validation;
+}
+
 export const aiQuestionSchema = z
   .object({
     key: z.string().min(1).max(100),
@@ -122,7 +133,7 @@ export const aiProposalSchema = z
         ((q.validation.min !== undefined && q.validation.min < 1) ||
           (q.validation.max !== undefined && q.validation.max > 5))
       )
-        ctx.addIssue({ code: "custom", message: "Rating bounds must be within 1�5" });
+        ctx.addIssue({ code: "custom", message: "Rating bounds must be between 1 and 5" });
       if (
         (q.validation.minLength !== undefined || q.validation.maxLength !== undefined) &&
         !["short_text", "long_text", "email"].includes(q.type)

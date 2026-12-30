@@ -118,7 +118,7 @@ export function FormPreview({
   title,
   description,
   fields,
-  submitButtonText = "Send Your Response",
+  submitButtonText,
   themeName = "wano",
   themeConfig,
   onEditField,
@@ -160,8 +160,11 @@ export function FormPreview({
   const displayedFields = isMultiPage ? visibleFields.slice(step, step + 1) : visibleFields;
   const isLastStep = !isMultiPage || step >= visibleFields.length - 1;
   const copy = themeConfig?.copy ?? DEFAULT_FORM_COPY;
-  const configuredSubmitLabel =
-    themeName === "custom" ? copy.submit || submitButtonText : submitButtonText;
+  const configuredSubmitLabel = themeName === "custom"
+    ? copy.submit !== DEFAULT_FORM_COPY.submit
+      ? copy.submit
+      : submitButtonText || copy.submit
+    : submitButtonText || "Send Your Response";
 
   const answeredCount = visibleFields.filter(({ id, type }) => {
     const answer = mockValues[id];
@@ -481,6 +484,7 @@ export function FormPreview({
     return (
       <ProfessionalFormFrame
         themeName={themeName}
+        hasRequired={visibleFields.some(field => field.required)}
         themeConfig={themeConfig}
         title={title}
         description={description}

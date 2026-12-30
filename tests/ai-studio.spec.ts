@@ -181,6 +181,7 @@ async function setup(page: Page, options: { configured?: boolean; direct?: boole
           questions: [{ ...original, label: "AI refined question" }],
         });
       const generated = result();
+      if (input.direction === "botanical") generated.design.brand.motif = "botanical";
       generated.design.brand.logo = input.baseDesign.brand.logo;
       return ok(generated);
     }
@@ -235,6 +236,29 @@ test("generate, edit, apply, undo, redo and save the accepted proposal", async (
   await page.getByRole("button", { name: "Save as new draft" }).click();
   await expect.poll(() => f.saveInputs.length).toBe(2);
 });
+test("keyboard style selection and comparing proposals preserve the requested design", async ({ page }) => {
+  const fixture = await setup(page);
+  await describe(page);
+  const botanical = page.getByRole("button", { name: "Botanical", exact: true });
+  await botanical.focus();
+  await page.keyboard.press("Space");
+  await expect(botanical).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Generate form" }).click();
+  const canvas = page.locator(".ai-preview-canvas");
+  const compare = page.getByRole("button", { name: "Compare with previous" });
+  await expect(compare).toBeVisible();
+  expect(fixture.generateInputs[0].direction).toBe("botanical");
+  await expect(canvas.locator('[data-art="botanical"]')).toBeVisible();
+  await compare.click();
+  await expect(canvas.getByRole("heading", {name: "Original form"})).toBeVisible();
+  await expect(page.getByRole("button", {name: "Save as new draft"})).toBeDisabled();
+  await compare.click();
+  await expect(canvas.getByRole("heading", {name: "AI proposal"})).toBeVisible();
+  await page.getByRole("button", {name: "Save as new draft"}).click();
+  await expect.poll(() => fixture.saveInputs.length).toBe(1);
+  expect(fixture.saveInputs[0].proposal.design.brand.motif).toBe("botanical");
+});
+
 test("provider failure leaves the working draft intact", async ({ page }) => {
   const f = await setup(page);
   await questions(page);

@@ -127,6 +127,11 @@ test("local Custom Studio integration: persistence, permissions, presets, clonin
         { fieldId: original.fields[2]!.id, value: "Make setup smoother." },
       ],
     });
+    await t.test("replacing answered questions cannot erase a submitted response", async () => {
+      await assert.rejects(owner.form.saveFormFields({formId: created.id, fields: []}), { code: "CONFLICT" });
+      const answers = await db.select().from(responseAnswers).where(eq(responseAnswers.responseId, submission.responseId));
+      assert.equal(answers.length, 2);
+    });
     await t.test("the workspace counts active forms and lists forms by status", async () => {
       const draft = await owner.form.createForm({
         title: "Midnight workspace fixture",
@@ -269,6 +274,11 @@ test("local Custom Studio integration: persistence, permissions, presets, clonin
         }
       },
     );
+    await t.test("signing out revokes the active session only", async () => {
+      assert.ok((await owner.auth.logout()).success);
+      await assert.rejects(owner.auth.me(), {code:"UNAUTHORIZED"});
+      assert.ok((await viewer.auth.me()).id);
+    });
   } finally {
     if (createdUserIds.length) await db.delete(users).where(inArray(users.id, createdUserIds));
     await db.$client.end();

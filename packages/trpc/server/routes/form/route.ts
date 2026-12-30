@@ -554,13 +554,24 @@ export const formRouter = router({
           .map((f) => f.id)
           .filter((id): id is string => typeof id === "string");
 
-        // Step A: Delete fields not in our input array anymore
-        if (inputFieldIds.length > 0) {
-          await tx
-            .delete(fields)
-            .where(and(eq(fields.formId, input.formId), notInArray(fields.id, inputFieldIds)));
-        } else {
-          await tx.delete(fields).where(eq(fields.formId, input.formId));
+        // Deleting an answered field would cascade into response_answers.
+        // Lock the removed fields before checking for concurrent submissions.
+        const removed = and(
+          eq(fields.formId, input.formId),
+          inputFieldIds.length ? notInArray(fields.id, inputFieldIds) : undefined,
+        );
+        const targets = await tx.select({ id: fields.id }).from(fields).where(removed).for("update");
+        if (targets.length) {
+          const ids = targets.map((row: { id: string }) => row.id);
+          const [answered] = await tx.select({ fieldId: responseAnswers.fieldId })
+            .from(responseAnswers).where(inArray(responseAnswers.fieldId, ids)).limit(1);
+          if (answered) {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "A question you removed already has answers. Restore it or save your changes as a new form to keep those responses.",
+            });
+          }
+          await tx.delete(fields).where(inArray(fields.id, ids));
         }
 
         // Resolve temporary editor IDs before inserting conditional questions.
@@ -664,7 +675,7 @@ export const formRouter = router({
       const offset = (page - 1) * limit;
 
       // Construct filter conditions
-      const filters = [eq(forms.status, "published"), eq(forms.visibility, "public")];
+      const filters = [eq(forms.status, "published"), eq(forms.visibility, "public"), eq(forms.isArchived, false)];
 
       if (input.search) {
         filters.push(

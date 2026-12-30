@@ -488,6 +488,7 @@ export default function PublicFormPage() {
         themeConfig={form.themeConfig}
         title={form.title}
         description={form.description}
+        hasRequired={form.requireEmail || form.fields.some(field => field.required)}
       >
         {modeSwitcher}
         {activeMode === "interview" ? (

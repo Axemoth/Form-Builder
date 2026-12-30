@@ -4,8 +4,8 @@ import { getAuthenticationMethodOutputSchema } from "@repo/services/user/model";
 import { AuthenticationError } from "@repo/services/user";
 import { publicProcedure, protectedProcedure, router } from "../../trpc";
 import { generatePath } from "../../utils/path-generator";
-import { db, eq } from "@repo/database";
-import { users, emailVerifications } from "@repo/database/schema";
+import { and, db, eq } from "@repo/database";
+import { users, sessions, emailVerifications } from "@repo/database/schema";
 import { sendVerificationEmail } from "../../services/email";
 import crypto from "crypto";
 import { TRPCError } from "@trpc/server";
@@ -203,6 +203,14 @@ export const authRouter = router({
         message: "Verification email resent successfully!",
       };
     }),
+
+  logout: protectedProcedure.mutation(async ({ ctx }) => {
+    await db.delete(sessions).where(and(
+      eq(sessions.userId, ctx.user.id),
+      eq(sessions.token, ctx.token!),
+    ));
+    return { success: true };
+  }),
 
   me: protectedProcedure
     .meta({ openapi: { method: "GET", path: getPath("/me"), tags: TAGS } })

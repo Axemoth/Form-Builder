@@ -23,7 +23,7 @@
   display: flex;
   gap: 10px;
   align-items: center;
-  color: var(--form-accent);
+  color: var(--studio-title-accent);
   font-size: 21px;
   font-weight: 600;
   letter-spacing: -0.04em;
@@ -58,6 +58,24 @@
   padding-top: 18px;
   min-width: 0;
 }
+.custom-title-art {
+  display: block;
+  width: min(146px, 46%);
+  margin-bottom: 20px;
+  color: var(--studio-title-accent);
+}
+.custom-form-intro[style*="center"] .custom-title-art {
+  margin-inline: auto;
+}
+.custom-form-intro[style*="right"] .custom-title-art {
+  margin-left: auto;
+}
+.custom-title-art[data-art="grid"] {
+  width: min(104px, 38%);
+}
+.custom-form-intro h1:first-child {
+  margin-top: 0;
+}
 .custom-form-intro h1 {
   font-family: var(--studio-heading-font);
   font-size: var(--studio-heading);
@@ -66,6 +84,7 @@
   letter-spacing: -0.045em;
   margin: 18px 0 20px;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .custom-form-intro > p {
   color: var(--form-muted);
@@ -83,7 +102,9 @@
   color: var(--studio-error);
 }
 .custom-form .professional-eyebrow {
-  color: var(--form-accent);
+  color: var(--studio-title-accent);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .custom-form .professional-form-card {
   --form-ink: var(--studio-label);
@@ -126,7 +147,7 @@
 }
 .custom-form .professional-input::placeholder {
   color: var(--studio-input-text);
-  opacity: 0.8;
+  opacity: 0.64;
 }
 .custom-form .professional-input:focus {
   border-color: var(--studio-focus);
@@ -301,6 +322,10 @@
   background: linear-gradient(135deg, #2859df, #aa75cd, #eb9c72);
 }
 @container (max-width: 680px) {
+  .custom-title-art {
+    width: min(106px, 35%);
+    margin-bottom: 14px;
+  }
   .custom-form-layout {
     display: block;
     padding: 0 16px;

@@ -1,4 +1,10 @@
-import { DESIGN_TEMPLATES, designFromTemplate, type FormDesign } from "../../shared/design";
+import { isDeepStrictEqual } from "node:util";
+import {
+  DEFAULT_DESIGN,
+  DESIGN_TEMPLATES,
+  designFromTemplate,
+  type FormDesign,
+} from "../../shared/design";
 import type { AiBrandLocks } from "../../shared/ai";
 
 export const AI_DESIGN_RECIPES = [
@@ -12,6 +18,10 @@ export const AI_DESIGN_RECIPES = [
   "editorial",
   "technical",
   "celebration",
+  "press",
+  "botanical",
+  "playbill",
+  "ledger",
 ] as const;
 export type AiDesignRecipe = (typeof AI_DESIGN_RECIPES)[number];
 export type DesignChange = { path: string; value: string | number | boolean };
@@ -24,9 +34,122 @@ export const AI_DESIGN_PALETTES = [
   "rose",
   "cobalt",
   "charcoal",
+  "vermilion",
+  "sage",
+  "plum",
+  "slate",
 ] as const;
 type Palette = (typeof AI_DESIGN_PALETTES)[number];
 const styledRecipes = {
+  press: {
+    template: "corporate",
+    palette: "vermilion",
+    category: "Graphic",
+    description:
+      "Swiss posters, architecture, exhibitions, design briefs. Bold flush-left type and a squared split grid on warm paper. Pair with vermilion.",
+    changes: {
+      "typography.headingFont": "inter",
+      "typography.headingSize": 66,
+      "typography.weight": "700",
+      "typography.bodySize": 16,
+      "typography.labelSize": 14,
+      "layout.width": 1216,
+      "layout.padding": 42,
+      "layout.radius": 0,
+      "layout.shadow": "none",
+      "fields.radius": 0,
+      "fields.height": 48,
+      "fields.style": "underline",
+      "buttons.radius": 0,
+      "buttons.align": "stretch",
+      "buttons.height": 54,
+      "mobile.headingSize": 40,
+      "mobile.padding": 20,
+    },
+  },
+  botanical: {
+    template: "minimal",
+    palette: "sage",
+    category: "Natural",
+    description:
+      "Wellness, gardens, retreats and slow hospitality. Light serif title, soft filled controls, generous vertical space and a calm centered column. Pair with sage.",
+    changes: {
+      "typography.headingFont": "serif",
+      "typography.headingSize": 56,
+      "typography.weight": "400",
+      "typography.bodySize": 16,
+      "typography.labelSize": 15,
+      "typography.align": "center",
+      "layout.width": 748,
+      "layout.gap": 30,
+      "layout.padding": 44,
+      "layout.radius": 26,
+      "layout.shadow": "none",
+      "fields.style": "filled",
+      "fields.radius": 12,
+      "fields.height": 52,
+      "buttons.align": "stretch",
+      "buttons.radius": 28,
+      "buttons.height": 52,
+      "mobile.headingSize": 36,
+      "mobile.gap": 24,
+    },
+  },
+  playbill: {
+    template: "event",
+    palette: "plum",
+    category: "Performing arts",
+    description:
+      "Concerts, screenings, night events and theatre. A dramatic centered serif display over a dark gradient, fine lines and luminous accents. Pair with plum.",
+    changes: {
+      "typography.headingFont": "serif",
+      "typography.headingSize": 68,
+      "typography.align": "center",
+      "typography.bodySize": 16,
+      "layout.mode": "centered",
+      "layout.width": 804,
+      "layout.padding": 44,
+      "layout.shadow": "lifted",
+      "layout.radius": 8,
+      "fields.radius": 4,
+      "fields.height": 50,
+      "buttons.radius": 4,
+      "buttons.align": "stretch",
+      "buttons.height": 52,
+      "background.angle": 165,
+      "progress.position": "bottom",
+      "mobile.headingSize": 39,
+    },
+  },
+  ledger: {
+    template: "corporate",
+    palette: "slate",
+    category: "Operations",
+    description:
+      "Detailed reports, staff checklists, applications and data entry. Wide, compact, crisp rules and numbered ratings. Pair with slate.",
+    changes: {
+      "typography.headingFont": "system",
+      "typography.headingSize": 36,
+      "typography.weight": "600",
+      "typography.bodySize": 15,
+      "typography.labelSize": 14,
+      "layout.mode": "wide",
+      "layout.width": 1000,
+      "layout.gap": 20,
+      "layout.padding": 32,
+      "layout.radius": 8,
+      "layout.shadow": "none",
+      "fields.rating": "numbers",
+      "fields.optionColumns": "2",
+      "fields.radius": 5,
+      "fields.height": 44,
+      "buttons.align": "right",
+      "buttons.radius": 5,
+      "buttons.height": 46,
+      "mobile.headingSize": 29,
+      "mobile.gap": 18,
+    },
+  },
   editorial: {
     template: "minimal",
     palette: "sand",
@@ -119,8 +242,72 @@ const styledRecipes = {
 >;
 const palettes: Record<
   Palette,
-  { page: string; primary: string; selected: string; hover: string }
+  {
+    page: string;
+    primary: string;
+    selected: string;
+    hover: string;
+    surfaces?: Partial<FormDesign["colors"]>;
+  }
 > = {
+  vermilion: {
+    page: "#f3f0e7",
+    primary: "#bd301c",
+    selected: "#fbe4db",
+    hover: "#942211",
+    surfaces: {
+      card: "#fffef9",
+      text: "#1d1d19",
+      muted: "#535047",
+      label: "#27251f",
+      input: "#fffef9",
+      inputText: "#1d1d19",
+      border: "#878279",
+    },
+  },
+  sage: {
+    page: "#ebeee2",
+    primary: "#315b42",
+    selected: "#d7e5cc",
+    hover: "#244631",
+    surfaces: {
+      card: "#fffef8",
+      text: "#213c30",
+      muted: "#516352",
+      label: "#284434",
+      input: "#f1f4eb",
+      inputText: "#1d3526",
+      border: "#849682",
+    },
+  },
+  plum: {
+    page: "#21112a",
+    primary: "#ffb7d5",
+    selected: "#553047",
+    hover: "#ffcee5",
+    surfaces: {
+      card: "#321e39",
+      text: "#fff3ef",
+      muted: "#d8bfd2",
+      label: "#f9e3ee",
+      input: "#27162e",
+      inputText: "#ffeff9",
+      border: "#99788f",
+      buttonText: "#36122e",
+    },
+  },
+  slate: {
+    page: "#edf1f5",
+    primary: "#204975",
+    selected: "#dae8fa",
+    hover: "#143558",
+    surfaces: {
+      text: "#192a3a",
+      muted: "#41596c",
+      label: "#20384f",
+      border: "#8193a4",
+    },
+  },
   "navy-teal": { page: "#eef4f6", primary: "#116b72", selected: "#e2f1f0", hover: "#0c5056" },
   violet: { page: "#f4f1fb", primary: "#693bb5", selected: "#efe7fb", hover: "#50288f" },
   forest: { page: "#eef5ef", primary: "#286448", selected: "#e1efe6", hover: "#1d4c35" },
@@ -133,7 +320,7 @@ const palettes: Record<
 
 export function paletteChanges(id: Palette): DesignChange[] {
   const palette = palettes[id];
-  const dark = id === "midnight" || id === "charcoal";
+  const dark = id === "midnight" || id === "charcoal" || id === "plum";
   const warm = id === "charcoal";
   const colors = {
     page: palette.page,
@@ -150,6 +337,7 @@ export function paletteChanges(id: Palette): DesignChange[] {
     success: dark ? "#92d9b1" : "#246443",
     focus: palette.primary,
     selected: palette.selected,
+    ...palette.surfaces,
   };
   return [
     ...Object.entries(colors).map(([key, value]) => ({ path: `colors.${key}`, value })),
@@ -173,17 +361,27 @@ export const AI_DESIGN_GUIDE = {
   ],
   palettes: AI_DESIGN_PALETTES.map((id) => ({
     id,
-    mood:
-      id === "midnight"
-        ? "Dark navy surfaces, light text and a teal accent"
-        : id === "charcoal"
-          ? "Warm charcoal surfaces, light text and an amber accent"
-          : `${id} accent with coordinated light surfaces and readable text`,
+    page: palettes[id].page,
+    accent: palettes[id].primary,
+    mood: {
+      midnight: "Deep navy and luminous teal",
+      charcoal: "Warm charcoal and amber",
+      plum: "Blackberry and blush pink",
+      vermilion: "Bone paper and red ink",
+      sage: "Herbal greens and warm ivory",
+      slate: "Cool blue gray and ink blue",
+      "navy-teal": "Cool white and deep teal",
+      violet: "Pale lilac and violet",
+      forest: "Soft mint and evergreen",
+      sand: "Linen and terracotta",
+      rose: "Soft pink and berry",
+      cobalt: "Icy blue and electric blue",
+    }[id],
   })),
   instructions: [
     "Choose designRecipe only for a new visual direction; use null to preserve a chosen template or refine the current design.",
     "The server applies the recipe's layout, spacing, typography and colours first. Supply only intentional designChanges on top.",
-    "Choose designPalette for a coordinated colour system, especially midnight for dark forms or navy-teal for technology companies. Use null to keep the chosen template's palette. Palettes apply after recipes, before designChanges. For exact requested colours override the corresponding tokens afterwards.",
+    "Pick a recipe for composition and a palette for mood. Keep designPalette null for the recipe's original colors, especially midnight-lime. Apply an exact requested accent via designAccent. Choose one clear point of emphasis, such as a dramatic title, a distinctive illustration or a bold button.",
     "Tie the visual direction to the brief. For a redesign, make purposeful choices across layout, heading typography, spacing, and field or button treatment. A new accent alone is only appropriate when the user requests a color change.",
     "Use one primary accent, readable text, a quiet page, a distinct card and coordinated corners. Choose centered for a short focused form, split for a meaningful introduction, and wide for long prompts or broad content. Keep the mobile heading legible and controls easy to tap.",
     "When changing primary colour also consider buttonText, buttons.hover, focus and selected. Dark designs need light text and labels, dark inputs and a visible border.",
@@ -223,6 +421,80 @@ export function recipeChanges(id: AiDesignRecipe): DesignChange[] {
         ...Object.entries(style.changes).map(([path, value]) => ({ path, value })),
       ]
     : defaults;
+}
+
+export type DesignContent = {
+  title: string;
+  questions: ReadonlyArray<{ type: string; options: ReadonlyArray<{ label: string }> }>;
+};
+
+const motifs: Partial<Record<AiDesignRecipe, FormDesign["brand"]["motif"]>> = {
+  press: "grid",
+  botanical: "botanical",
+  playbill: "arch",
+  technical: "orbit",
+  celebration: "wave",
+  creative: "wave",
+};
+
+// A shared design must fit the longest stage as well as the shortest one.
+// Do this before applying the model's explicit changes and the user's locks.
+export function directionChanges(
+  base: FormDesign,
+  recipe: AiDesignRecipe | null,
+  palette: Palette | null,
+  forms: DesignContent[],
+  fresh: boolean,
+): DesignChange[] {
+  const pristine = fresh && isDeepStrictEqual(base, DEFAULT_DESIGN);
+  const questions = forms.flatMap((form) => form.questions);
+  const count = Math.max(0, ...forms.map((form) => form.questions.length));
+  // A provider can send a complete new form with both style selections omitted.
+  // Give that case an appropriate structure without resetting an edited draft.
+  const selected =
+    recipe ??
+    (pristine && !palette
+      ? count >= 10
+        ? "ledger"
+        : questions.some((q) => q.type === "rating")
+          ? "feedback"
+          : count <= 3
+            ? "minimal"
+            : "editorial"
+      : null);
+  const changes: DesignChange[] = [
+    ...(selected ? recipeChanges(selected) : []),
+    ...(palette ? paletteChanges(palette) : []),
+  ];
+  if (selected) {
+    const motif = motifs[selected];
+    if (!base.brand.cover && !base.background.image && (motif || base.brand.motif)) {
+      changes.push({ path: "brand.motif", value: motif ?? "none" });
+    }
+    const longest = Math.max(0, ...forms.map((form) => Array.from(form.title).length));
+    if (longest > 36) {
+      const [desktop, mobile] = longest > 65 ? ([38, 27] as const) : ([46, 32] as const);
+      for (const edit of changes) {
+        if (edit.path === "typography.headingSize")
+          edit.value = Math.min(Number(edit.value), desktop);
+        if (edit.path === "mobile.headingSize") edit.value = Math.min(Number(edit.value), mobile);
+      }
+    }
+    if (questions.some((q) => q.options.some(({ label }) => label.length > 28))) {
+      changes.push({ path: "fields.optionColumns", value: "1" });
+    }
+    if (base.background.kind === "image" && base.background.image) {
+      changes.push({ path: "background.kind", value: "image" });
+    }
+  }
+  if (fresh && (selected || palette)) {
+    for (const key of ["name", "eyebrow", "footer"] as const) {
+      if (base.brand[key] === DEFAULT_DESIGN.brand[key]) {
+        changes.push({ path: `brand.${key}`, value: "" });
+      }
+    }
+  }
+  return changes;
 }
 
 export function colorContrast(a: string, b: string) {
@@ -275,6 +547,16 @@ export function ensureReadableAiColors(
   if (locks.colors) return design;
   const next = structuredClone(design);
   const paths = new Set(changes.map(({ path }) => path));
+  // Filled fields have transparent borders. A white input on a white card
+  // can otherwise disappear completely when a light palette is selected.
+  if (
+    next.fields.style === "filled" &&
+    paths.has("fields.style") &&
+    next.colors.input.toLowerCase() === next.colors.card.toLowerCase()
+  ) {
+    next.colors.input = blend(next.colors.card, next.colors.label, 0.08);
+    paths.add("colors.input");
+  }
   const pairs = [
     ["text", "page"],
     ["muted", "page"],
@@ -287,6 +569,28 @@ export function ensureReadableAiColors(
   for (const [foreground, background] of pairs) {
     if (!paths.has(`colors.${foreground}`) && !paths.has(`colors.${background}`)) continue;
     next.colors[foreground] = readableTextColor(next.colors[foreground], next.colors[background]);
+  }
+  if (
+    next.background.kind === "gradient" &&
+    ["background.gradientTo", "background.kind", "colors.page", "colors.text", "colors.muted"].some(
+      (path) => paths.has(path),
+    )
+  ) {
+    // Intro text sits on the page, so both gradient stops must be readable.
+    for (const color of ["text", "muted"] as const) {
+      const ink = next.colors[color];
+      if (colorContrast(ink, next.background.gradientTo) >= 4.5) continue;
+      const safe = [ink, "#17243b", "#f8fafc", "#000000", "#ffffff"].find(
+        (candidate) =>
+          colorContrast(candidate, next.colors.page) >= 4.5 &&
+          colorContrast(candidate, next.background.gradientTo) >= 4.5,
+      );
+      if (safe) next.colors[color] = safe;
+      else {
+        next.colors[color] = readableTextColor(ink, next.colors.page);
+        next.background.gradientTo = next.colors.page;
+      }
+    }
   }
   if (["colors.inputText", "colors.input", "colors.selected"].some((path) => paths.has(path))) {
     for (let i = 0; i < 5 && colorContrast(next.colors.inputText, next.colors.selected) < 4.5; i++)

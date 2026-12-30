@@ -64,6 +64,12 @@ test("AI integration: access, provider, quota, copies and idempotency", async ()
     assert.ok(owner && viewer && editor && stranger);
     const parentId = randomUUID(),
       childId = randomUUID();
+    const sourceCitation = {
+      questionKey: "explanation",
+      sourceQuote: "Internal compiler note",
+      sourceLocation: "Page 1",
+      confidence: "high",
+    };
     const design = structuredClone(DEFAULT_DESIGN);
     design.brand.logo = "/brand/logo.png";
     design.brand.cover = "/brand/cover.png";
@@ -76,6 +82,7 @@ test("AI integration: access, provider, quota, copies and idempotency", async ()
         slug: `ai-test-${randomUUID()}`,
         title: "Original",
         status: "published",
+        interviewEnabled: true,
         passwordHash: "test-protected-hash",
         responseLimit: 25,
         themeName: "custom",
@@ -98,7 +105,7 @@ test("AI integration: access, provider, quota, copies and idempotency", async ()
         label: "Explain",
         required: true,
         order: 1,
-        validations: { logic: { fieldId: parentId, value: "yes" } },
+        validations: { logic: { fieldId: parentId, value: "yes" }, sourceCitation },
       },
     ]);
     await db
@@ -155,6 +162,7 @@ test("AI integration: access, provider, quota, copies and idempotency", async ()
     );
     const [copy] = await db.select().from(forms).where(eq(forms.id, a.formId));
     assert.equal(copy!.status, "draft");
+    assert.equal(copy!.interviewEnabled, true);
     assert.equal(copy!.title, "Accepted");
     assert.equal(copy!.passwordHash, "test-protected-hash");
     assert.equal(copy!.responseLimit, 25);
@@ -171,9 +179,23 @@ test("AI integration: access, provider, quota, copies and idempotency", async ()
     assert.equal(cloned.length, 2);
     assert.notEqual(cloned[0]!.id, parentId);
     assert.equal((cloned[1]!.validations as any).logic.fieldId, cloned[0]!.id);
+    assert.deepEqual((cloned[1]!.validations as any).sourceCitation, sourceCitation);
     assert.deepEqual((copy!.themeConfig as any).fieldOverrides, {
       [cloned[0]!.id]: { radius: 12 },
     });
+    const citation = { ...sourceCitation, questionKey: childId };
+    const standalone = await owner.ai.saveStandaloneDraft({
+      proposal,
+      citations: [citation],
+      requestId: randomUUID(),
+    });
+    const standaloneFields = await db
+      .select()
+      .from(fields)
+      .where(eq(fields.formId, standalone.formId))
+      .orderBy(fields.order);
+    assert.equal((standaloneFields[0]!.validations as any).sourceCitation, undefined);
+    assert.deepEqual((standaloneFields[1]!.validations as any).sourceCitation, citation);
     assert.equal(
       (await db.select().from(forms).where(eq(forms.id, source!.id)))[0]!.status,
       "published",
@@ -197,6 +219,7 @@ test("AI integration: access, provider, quota, copies and idempotency", async ()
     process.env.AI_DAILY_LIMIT = "1";
     globalThis.fetch = async (_url, init) => {
       const body = String(init?.body);
+      assert.ok(!body.includes(sourceCitation.sourceQuote));
       for (const asset of ["/brand/logo.png", "/brand/cover.png", "/brand/background.png"])
         assert.ok(!body.includes(asset));
       await new Promise((resolve) => setTimeout(resolve, 50));

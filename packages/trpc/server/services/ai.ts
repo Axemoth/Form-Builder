@@ -12,10 +12,9 @@ import { designSchema, fieldDesignSchema, type FormDesign } from "../../shared/d
 import {
   AI_DESIGN_RECIPES,
   AI_DESIGN_GUIDE,
-  recipeChanges,
+  directionChanges,
   ensureReadableAiColors,
   AI_DESIGN_PALETTES,
-  paletteChanges,
   accentChanges,
   readableTextColor,
 } from "./ai-design";
@@ -576,11 +575,19 @@ export function mergeDesign(
         (path.startsWith("colors.") ||
           path.startsWith("background.") ||
           path === "buttons.hover")) ||
-      (locks.fonts && path.startsWith("typography."))
+      (locks.fonts &&
+        (path.startsWith("typography.") || path === "mobile.headingSize" || path === "buttons.fontSize"))
     )
       continue;
     const [section, key] = path.split(".");
-    if (section && key) result[section][key] = value;
+    // These controls use numeric-looking string enums. Providers commonly
+    // serialize them as numbers through the mixed-value designChanges schema.
+    if (section && key) {
+      result[section][key] =
+        (path === "typography.weight" || path === "fields.optionColumns") && typeof value === "number"
+          ? String(value)
+          : value;
+    }
   }
   return designSchema.parse(result);
 }
@@ -641,6 +648,7 @@ export async function generateFromProvider(input: {
   provider: AiProvider;
   prompt: string;
   mode: AiMode;
+  direction?: "press" | "botanical" | "playbill" | "ledger";
   preferences: unknown;
   baseDesign: FormDesign;
   locks: AiBrandLocks;
@@ -677,7 +685,10 @@ export async function generateFromProvider(input: {
           ]),
       ...(canDesign
         ? [
-            "For a new form or full redesign, choose a recipe and a palette that fit the user's purpose and visual references. Match the brief across layout, heading font, spacing, field treatment, and mobile sizing. A color change alone is not a redesign. Use designAccent only for a precise hex or to tune the chosen palette. For targeted revisions leave recipe and palette null and change only the relevant paths.",
+            "Art-direct new forms and full redesigns for this audience. Imagine the real printed object behind the brief, such as a gallery poster, wedding invitation, field guide or lab record. Pick the closest recipe by composition and a palette by mood. Respect named directions. Tailor 2–5 details with designChanges, keeping the rest of the recipe intact.",
+            "For new forms, use a concise title and one helpful sentence. Give copy.submit a specific action in the requested language. Set brand.eyebrow to a short contextual label only when it adds information. Leave it empty otherwise. Only use a real organization name provided by the user. Never invent a brand, date, price, promise or statistic.",
+            "Use brand.motif sparingly when it belongs to the subject (orbit for astronomy or tech, botanical for nature, wave for audio or water, grid for architecture, arch for the arts). Choose none for plain or dense forms or if there is cover art. Keep long titles modest, option labels readable and tap targets at least 44px high.",
+            "For targeted edits keep designRecipe and designPalette null. Preserve unrelated tokens, copy, brand identity and artwork. Use designAccent for an exact accent, and only change requested paths. For a question-only revision leave all styling unchanged.",
             "Use formFlow only when changing the respondent flow (single-page or one-question-at-a-time). Use questionStyles for deliberate emphasis on specific questions. Use supported design paths for styling, mobile spacing, progress, and copy. Images can be kept but cannot be generated or replaced.",
             "For translation use copy.* and states.* for interface and screen text. Preserve tokens like {value} and {max} exactly. Write titles and messages for the intended audience and form purpose.",
           ]
@@ -811,10 +822,13 @@ export async function generateFromProvider(input: {
       const recipe =
         !canDesign || out.clarification
           ? []
-          : [
-              ...(out.designRecipe ? recipeChanges(out.designRecipe) : []),
-              ...(out.designPalette ? paletteChanges(out.designPalette) : []),
-            ];
+          : directionChanges(
+              input.baseDesign,
+              input.direction ?? out.designRecipe,
+              input.direction ? null : out.designPalette,
+              [{ title: replaceQuestions ? out.title.trim() || current.title : current.title, questions }],
+              replaceQuestions && current.questions.length === 0,
+            );
       let design = input.baseDesign;
       if (canDesign && !out.clarification) {
         const startingDesign = mergeDesign(input.baseDesign, recipe, input.locks);

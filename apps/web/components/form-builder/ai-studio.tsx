@@ -2,6 +2,7 @@
 
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -40,6 +41,7 @@ import {
 import { analyzeFormQuality } from "@repo/trpc/shared/form-quality";
 import {
   aiProposalSchema,
+  projectAiValidation,
   type AiProposal,
   type AiMode,
   type AiBrandLocks,
@@ -120,22 +122,45 @@ const FIELD_NAMES = {
   rating: "Rating",
   date: "Date",
 } as const;
+const DIRECTIONS = [
+  {
+    id: "press",
+    name: "Press",
+    prompt: "Use the press recipe with a vermilion palette, bold sans headings on warm paper and a crisp split grid.",
+  },
+  {
+    id: "botanical",
+    name: "Botanical",
+    prompt: "Use the botanical recipe with a sage palette, airy serif heading, a centered column and soft filled inputs.",
+  },
+  {
+    id: "playbill",
+    name: "Playbill",
+    prompt: "Use the playbill recipe with a plum palette, a theatrical serif title, a dark gradient and blush highlights.",
+  },
+  {
+    id: "ledger",
+    name: "Ledger",
+    prompt: "Use the ledger recipe with a slate palette, a compact wide layout, quiet blue rules and precise labels.",
+  },
+] as const;
+const RESTYLE_BRIEF = "Restyle this form and keep the existing questions.";
 const EXAMPLES = [
   [
     "Employee onboarding",
-    "Build an employee onboarding form with contact details, department, joining date, and equipment choices. Ask for operating system only if they choose a laptop. Use a crisp navy split layout, clean inputs, and a warm welcome.",
+    "Build an employee onboarding form with contact details, department, joining date and equipment choices. Ask for an operating system only if they choose a laptop. Make the welcome feel personal.",
   ],
   [
     "Customer feedback",
-    "Make a short customer feedback form with a satisfaction rating, what worked well, and one improvement question. Use a soft forest palette, a centered card, and a clear thank-you screen.",
+    "Make a short customer feedback form for a garden café. Ask for a satisfaction rating, what worked well and one suggestion. Include a friendly thank-you screen.",
   ],
   [
     "Event registration",
-    "Create a creative workshop registration form with name, email, session and dietary preferences. Show dietary details only when needed. Give it an upbeat look with a coral gradient, bold heading, and rounded controls.",
+    "Create a theatre workshop registration form with name, email, session and dietary preferences. Show dietary details only when needed.",
   ],
   [
     "Job application",
-    "Create a design fellowship application with contact details, experience, portfolio URL, and availability. Present one question at a time. Use an editorial look with warm neutral surfaces, serif headings, and understated inputs.",
+    "Create a design fellowship application with contact details, experience, portfolio URL and availability. Present one question at a time.",
   ],
 ] as const;
 
@@ -152,7 +177,7 @@ function fromSource(form: SourceForm, design: FormDesign): AiProposal {
       placeholder: field.placeholder || "",
       required: field.required,
       options: (field.options || []).map(({ label, value }) => ({ label, value })),
-      validation: (field.validations || {}) as Question["validation"],
+      validation: projectAiValidation(field.validations),
     })),
     summary: "",
     assumptions: [],
@@ -162,9 +187,9 @@ function fromSource(form: SourceForm, design: FormDesign): AiProposal {
 }
 
 export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDesign }: Props) {
-  const initial = useRef(fromSource(form, design));
+  const [initial] = useState(() => fromSource(form, design));
   const [history, dispatch] = useReducer(reducer, {
-    present: initial.current,
+    present: initial,
     past: [],
     future: [],
   });
@@ -201,6 +226,8 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
   const latestRoundRef = useRef<HTMLDivElement>(null);
   const questionEditors = useRef(new Map<string, HTMLDetailsElement>());
   const [mode, setMode] = useState<AiMode>("both");
+  const [direction, setDirection] = useState<(typeof DIRECTIONS)[number]>();
+  const [compareRound, setCompareRound] = useState<number | null>(null);
   const [provider, setProvider] = useState<"openrouter" | "gemini">("openrouter");
   const [language, setLanguage] = useState("");
   const [tone, setTone] = useState("");
@@ -224,7 +251,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
   const [savedForm, setSavedForm] = useState<{ id: string; title: string } | null>(null);
   const [saveDesignOpen, setSaveDesignOpen] = useState(false);
   const saveDesignTrigger = useRef<HTMLButtonElement>(null);
-  const [savedSnapshot, setSavedSnapshot] = useState(JSON.stringify(initial.current));
+  const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify(initial));
   const generation = useRef(0);
   const revision = useRef(0);
   const pendingSave = useRef<{ snapshot: string; id: string } | null>(null);
@@ -315,6 +342,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
 
   function edit(next: AiProposal) {
     revision.current++;
+    setCompareRound(null);
     setError("");
     setSavedForm(null);
     if (proposal) {
@@ -326,6 +354,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
     } else dispatch({ type: "change", value: next });
   }
   function selectDesign(id: string, config: FormDesign) {
+    setDirection(undefined);
     setBase(id);
     const next = structuredClone(config);
     // Choosing a visual template should not rename a company or replace form messages.
@@ -369,8 +398,15 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
       );
       return;
     }
+    const typedBrief = brief.trim();
+    const submittedBrief = direction && mode !== "questions"
+      ? typedBrief + "\n\n" + direction.prompt
+      : typedBrief;
+    if (submittedBrief.length > AI_PROMPT_LIMIT) {
+      setError(`Shorten your instructions by ${submittedBrief.length - AI_PROMPT_LIMIT} characters or remove the visual style.`);
+      return;
+    }
     const ticket = ++generation.current;
-    const submittedBrief = brief.trim();
     const startingRevision = revision.current;
     const snapshot = parsed.data;
     const previousRound = rounds.find(({ id }) => id === proposalRound);
@@ -379,6 +415,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
         ? (previousRound.originalRequest ?? previousRound.prompt)
         : undefined;
     setBusy(true);
+    setCompareRound(null);
     setError("");
     if (staleProposal) markRound(staleRound.current, { status: "discarded" });
     setStaleProposal(null);
@@ -390,6 +427,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
       const result = await generate.mutateAsync({
         formId: form.id,
         prompt: submittedBrief,
+        direction: mode !== "questions" ? direction?.id : undefined,
         ...(originalRequest && snapshot.clarification
           ? { clarificationContext: { request: originalRequest, question: snapshot.clarification } }
           : {}),
@@ -400,7 +438,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
           language: language.trim() || undefined,
           tone: tone || undefined,
           audience: audience.trim() || undefined,
-          questionCount: count ? Number(count) : undefined,
+          questionCount: count && mode !== "design" ? Math.min(40, Math.max(1, Math.trunc(Number(count)) || 1)) : undefined,
         },
         locks,
         currentProposal: snapshot,
@@ -410,12 +448,13 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
         status: result.clarification ? "clarification" : "review",
         summary: result.clarification || result.summary || "Your updated draft is ready to review.",
       });
-      setBrief((current) => (current.trim() === submittedBrief ? "" : current));
+      setBrief((current) => (current.trim() === typedBrief ? "" : current));
+      setDirection(undefined);
       if (startingRevision !== revision.current) {
         staleRound.current = ticket;
         setStaleProposal(result);
         setError(
-          "You edited the draft during generation. Your edits are preserved; review the generated version when ready.",
+          "You edited the draft during generation. Your edits are preserved. Review the generated version when ready.",
         );
       } else {
         if (proposal && !snapshot.clarification) dispatch({ type: "change", value: snapshot });
@@ -468,22 +507,30 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
         mode,
         requestId: pendingSave.current.id,
       });
-      setSavedSnapshot(snapshot);
       if (revision.current === savingRevision) {
+        setSavedSnapshot(snapshot);
         setSavedForm({ id: result.formId, title: parsed.data.title });
         dispatch({ type: "change", value: parsed.data });
         setProposal(null);
         markRound(proposalRound, { status: "kept" });
       }
       void utils.form.invalidate();
-      toast.success("Saved as a new draft. Open it to continue editing or publish.");
+      toast.success(
+        revision.current === savingRevision
+          ? "Saved as a new draft. Open it to continue editing or publish."
+          : "Saved the earlier version. Your latest edits are still unsaved.",
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to save this draft.");
     }
   }
   const preview = previewSizing(device, width, previewZoom);
-  const required = draft.questions.filter((question) => question.required).length;
-  const comparison = proposal ? history.present : initial.current;
+  const comparison = proposal ? history.present : initial;
+  const comparing = !!proposal && !draft.clarification && compareRound === proposalRound && compareRound !== null;
+  const previewDraft = comparing ? comparison : draft;
+  const required = previewDraft.questions.filter((question) => question.required).length;
+  const saveDisabled =
+    comparing || saveDraft.isPending || busy || !!draft.clarification || !draft.questions.length;
   const questionDiff = {
     added: draft.questions.filter((q) => !comparison.questions.some((old) => old.key === q.key))
       .length,
@@ -494,21 +541,10 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
       return old && JSON.stringify(old) !== JSON.stringify(q);
     }).length,
   };
-  const sourceDiff = {
-    added: draft.questions.filter((q) => !initial.current.questions.some((old) => old.key === q.key))
-      .length,
-    removed: initial.current.questions.filter(
-      (q) => !draft.questions.some((next) => next.key === q.key),
-    ).length,
-    changed: draft.questions.filter((q) => {
-      const old = initial.current.questions.find((item) => item.key === q.key);
-      return old && JSON.stringify(old) !== JSON.stringify(q);
-    }).length,
-  };
   const qualityReport = analyzeFormQuality({
-    title: draft.title,
-    description: draft.description,
-    fields: draft.questions.map((question, order) => ({
+    title: previewDraft.title,
+    description: previewDraft.description,
+    fields: previewDraft.questions.map((question, order) => ({
       id: question.key,
       type: question.type,
       label: question.label,
@@ -518,7 +554,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
       options: question.options,
       validations: question.validation,
     })),
-    themeConfig: draft.design,
+    themeConfig: previewDraft.design,
   });
   const alternativeProvider = provider === "openrouter" ? "gemini" : "openrouter";
   const alternativeAvailable = status.data?.providers[alternativeProvider] ?? false;
@@ -568,9 +604,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
             <button
               type="button"
               className="ai-primary"
-              disabled={
-                saveDraft.isPending || busy || !!draft.clarification || !draft.questions.length
-              }
+              disabled={saveDisabled}
               onClick={handleSave}
             >
               {saveDraft.isPending ? (
@@ -624,32 +658,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
           <TabsPanel value="brief" className="ai-controls-scroll" ref={panelRef}>
             <div className="ai-panel-content">
               <div className="ai-conversation" aria-label="AI conversation">
-                {!rounds.length ? (
-                  <div className="ai-starters">
-                    <strong>Start with an example</strong>
-                    <div className="ai-example-prompts">
-                      {EXAMPLES.map(([label, prompt]) => (
-                        <button
-                          type="button"
-                          key={label}
-                          onClick={() => {
-                            setBrief(prompt);
-                            setMode("both");
-                            focusAssistant();
-                          }}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="r2-ai-empty-shortcuts">
-                      <Link href="/dashboard/suites" className="r2-ai-suite-link">
-                        <Workflow size={12} aria-hidden="true" />
-                        Need connected forms? Build a Multi-Form Suite →
-                      </Link>
-                    </div>
-                  </div>
-                ) : (
+                {!!rounds.length && (
                   <div className="ai-conversation-heading">
                     <MessageSquare size={14} />
                     <strong>Recent requests</strong>
@@ -706,10 +715,73 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                     </div>
                   </div>
                 ))}
+                {!draft.clarification && (
+                  <div className="ai-direction">
+                    <div>
+                      <strong>Visual style</strong>
+                      <small>{direction ? "Next request" : "AI chooses by default"}</small>
+                    </div>
+                    <ToggleGroup
+                      className="ai-direction-options"
+                      aria-label="Visual style for the next AI request"
+                      value={direction ? [direction.id] : []}
+                      disabled={busy || saveDraft.isPending}
+                      onValueChange={([id]) => {
+                        const selected = DIRECTIONS.find((item) => item.id === id);
+                        setDirection(selected);
+                        if (!selected) {
+                          if (brief === RESTYLE_BRIEF) setBrief("");
+                          return;
+                        }
+                        if (!brief.trim() && draft.questions.length) {
+                          setMode("design");
+                          setBrief(RESTYLE_BRIEF);
+                        } else if (mode === "questions" || !draft.questions.length) {
+                          setMode("both");
+                        }
+                      }}
+                    >
+                      {DIRECTIONS.map((item) => (
+                        <Toggle key={item.id} value={item.id} title={item.prompt}>
+                          <span data-style={item.id} aria-hidden="true">
+                            Aa
+                            <Check size={12} strokeWidth={3} />
+                          </span>
+                          {item.name}
+                        </Toggle>
+                      ))}
+                    </ToggleGroup>
+                    {direction && (
+                      <small>
+                        {direction.prompt} {locks.colors || locks.fonts ? "Brand locks still apply." : ""}
+                      </small>
+                    )}
+                  </div>
+                )}
+                {!rounds.length && (
+                  <div className="ai-starters">
+                    <strong>Start with an example</strong>
+                    <div className="ai-example-prompts">
+                      {EXAMPLES.map(([label, prompt]) => (
+                        <button
+                          type="button"
+                          key={label}
+                          onClick={() => {
+                            setBrief(prompt);
+                            setMode("both");
+                            focusAssistant();
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
               <details className="ai-starting-settings" open={rounds.length === 0}>
                 <summary>
-                  Starting design & preferences<span>Templates, brand locks, language</span>
+                  Design & preferences<span>Templates, brand locks, language and AI provider</span>
                 </summary>
                 <div className="ai-detail-body">
                   <label className="studio-control">
@@ -846,8 +918,8 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                       ))}
                       <small>
                         {locks.colors || locks.fonts
-                          ? "Selected branding is locked. Unlock colours and fonts if you want a new visual direction."
-                          : "AI can adapt colours and fonts using curated design recipes. Lock them to preserve your branding."}
+                          ? "AI will preserve the selected brand details, even when you choose a new style."
+                          : "Select any brand details you want AI to keep."}
                       </small>
                     </fieldset>
                   )}
@@ -899,7 +971,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                 <span>Form title</span>
                 <input
                   value={draft.title}
-                  maxLength={150}
+                  maxLength={255}
                   onChange={(event) => edit({ ...draft, title: event.target.value })}
                 />
               </label>
@@ -907,7 +979,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                 <span>Description</span>
                 <textarea
                   rows={3}
-                  maxLength={2000}
+                  maxLength={5000}
                   value={draft.description}
                   onChange={(event) => edit({ ...draft, description: event.target.value })}
                 />
@@ -969,7 +1041,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                       <span>Placeholder</span>
                       <input
                         value={question.placeholder}
-                        maxLength={300}
+                        maxLength={500}
                         onChange={(event) =>
                           changeQuestion(index, { placeholder: event.target.value })
                         }
@@ -1007,6 +1079,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                             <button
                               type="button"
                               aria-label={`Remove choice ${optionIndex + 1}`}
+                              disabled={question.options.length <= 1}
                               onClick={() =>
                                 changeQuestion(index, {
                                   options: question.options.filter((_, i) => i !== optionIndex),
@@ -1019,7 +1092,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                         ))}
                         <button
                           type="button"
-                          disabled={question.options.length >= 30}
+                          disabled={question.options.length >= 50}
                           onClick={() =>
                             changeQuestion(index, {
                               options: [
@@ -1212,7 +1285,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
               <button
                 type="button"
                 className="ai-secondary"
-                disabled={draft.questions.length >= 30}
+                disabled={draft.questions.length >= 40}
                 onClick={() =>
                   edit({
                     ...draft,
@@ -1378,20 +1451,42 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
               <button
                 type="button"
                 className="ai-secondary"
-                disabled={busy}
+                disabled={busy || comparing}
                 onClick={openSaveDesign}
               >
                 <BookmarkPlus size={14} /> Save reusable design
               </button>
             </div>
           </TabsPanel>
+          {direction && (
+            <div className="ai-direction-active">
+              <span>Next style · <strong>{direction.name}</strong></span>
+              <button
+                type="button"
+                aria-label="Remove visual style"
+                disabled={busy}
+                onClick={() => {
+                  setDirection(undefined);
+                  if (brief === RESTYLE_BRIEF) setBrief("");
+                }}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <AiPromptComposer
             logo={draft.design.brand.logo}
             onLogoChange={(logo) => changeDesign("brand.logo", logo)}
             value={brief}
             onChange={setBrief}
             mode={mode}
-            onModeChange={setMode}
+            onModeChange={(nextMode) => {
+              if (nextMode === "questions") {
+                setDirection(undefined);
+                if (brief === RESTYLE_BRIEF) setBrief("");
+              }
+              setMode(nextMode);
+            }}
             busy={busy}
             saving={saveDraft.isPending}
             configured={configured}
@@ -1438,10 +1533,12 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
         <div className="ai-preview-area">
           <div className="ai-preview-heading">
             <div>
-              <h4>{proposal && !draft.clarification ? "Review AI changes" : "Live preview"}</h4>
+              <h4 aria-live="polite">
+                {comparing ? "Previous version" : proposal && !draft.clarification ? "Review AI changes" : "Live preview"}
+              </h4>
             </div>
             <div>
-              <button type="button" onClick={openSaveDesign} disabled={busy}>
+              <button type="button" onClick={openSaveDesign} disabled={busy || comparing}>
                 <BookmarkPlus size={13} /> Save design
               </button>
               <button type="button" onClick={() => openEditor("questions")}>
@@ -1494,12 +1591,6 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
               <ShieldCheck size={12} aria-hidden="true" />
               Quality {qualityReport.score} · Grade {qualityReport.grade}
             </span>
-            {(sourceDiff.added > 0 || sourceDiff.changed > 0 || sourceDiff.removed > 0) && (
-              <span className="r2-ai-diff-pill" aria-live="polite">
-                +{sourceDiff.added} added · ~{sourceDiff.changed} updated · -{sourceDiff.removed}{" "}
-                removed
-              </span>
-            )}
             <div>
               <button
                 type="button"
@@ -1518,6 +1609,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                 }
                 onClick={() => {
                   revision.current++;
+                  setCompareRound(null);
                   setSavedForm(null);
                   setError("");
                   setDesignNotice("");
@@ -1542,6 +1634,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                 }
                 onClick={() => {
                   revision.current++;
+                  setCompareRound(null);
                   setSavedForm(null);
                   setError("");
                   setDesignNotice("");
@@ -1568,13 +1661,15 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
             <div className="r2-ai-quota-banner" role="status">
               <span>
                 <strong>
-                  {outOfGenerations ? "Daily workspace quota reached." : "Free-tier / rate limit hit."}
+                  {outOfGenerations ? "Daily AI limit reached." : "AI provider is busy."}
                 </strong>{" "}
-                {alternativeAvailable
-                  ? `Switch to ${alternativeProvider === "gemini" ? "Google Gemini" : "OpenRouter"} to keep drafting, or wait a moment and retry.`
-                  : "Free-tier providers can throttle bursts (HTTP 429). Wait a minute and retry, or check AI connection settings."}
+                {outOfGenerations
+                  ? "Both providers share your daily limit. You can still edit and save this draft."
+                  : alternativeAvailable
+                    ? "Try the other provider or wait a moment before retrying."
+                    : "Wait a moment before retrying or check your AI connection settings."}
               </span>
-              {alternativeAvailable && (
+              {!outOfGenerations && alternativeAvailable && (
                 <button
                   type="button"
                   className="r2-ai-switch-provider"
@@ -1620,6 +1715,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                 onClick={() => {
                   markRound(staleRound.current, { status: "discarded" });
                   setStaleProposal(null);
+                  setError("");
                 }}
               >
                 Dismiss
@@ -1641,21 +1737,21 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
             </div>
           )}
           <div className="ai-draft-summary">
-            <span>{draft.questions.length} questions</span>
-            <span>{draft.isMultiPage ? "One question at a time" : "Single page"}</span>
+            <span>{previewDraft.questions.length} {previewDraft.questions.length === 1 ? "question" : "questions"}</span>
+            <span>{previewDraft.isMultiPage ? "One question at a time" : "Single page"}</span>
             <span>{required} required</span>
             <span>
               ~
               {Math.max(
                 1,
                 Math.ceil(
-                  draft.questions.reduce((sum, q) => sum + (q.type === "long_text" ? 35 : 12), 0) /
+                  previewDraft.questions.reduce((sum, q) => sum + (q.type === "long_text" ? 35 : 12), 0) /
                     60,
                 ),
               )}{" "}
               min estimated
             </span>
-            {(questionDiff.added > 0 || questionDiff.removed > 0 || questionDiff.changed > 0) && (
+            {!comparing && (questionDiff.added > 0 || questionDiff.removed > 0 || questionDiff.changed > 0) && (
               <span>
                 {questionDiff.added} added · {questionDiff.changed} changed · {questionDiff.removed}{" "}
                 removed
@@ -1694,9 +1790,19 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
             <div className="ai-proposal-bar">
               {!draft.clarification && (
                 <>
-                  <p>Apply this version to keep it in your working draft.</p>
+                  <p>{comparing ? "Viewing your draft before this request." : "Apply to keep these edits here. Save to create a new form."}</p>
+                  <Toggle
+                    className="ai-compare"
+                    pressed={comparing}
+                    disabled={busy || saveDraft.isPending}
+                    onPressedChange={(pressed) => setCompareRound(pressed ? proposalRound : null)}
+                  >
+                    <ArrowRightLeft size={14} aria-hidden="true" />
+                    Compare with previous
+                  </Toggle>
                   <button
                     type="button"
+                    disabled={comparing || saveDraft.isPending}
                     onClick={() => {
                       revision.current++;
                       dispatch({ type: "change", value: draft });
@@ -1711,6 +1817,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
               )}
               <button
                 type="button"
+                disabled={saveDraft.isPending}
                 onClick={() => {
                   revision.current++;
                   markRound(proposalRound, { status: "discarded" });
@@ -1731,9 +1838,10 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
             >
               {screen === "form" ? (
                 <FormPreview
-                  title={draft.title}
-                  description={draft.description}
-                  fields={draft.questions.map((question, order) => ({
+                  key={comparing ? "previous" : "draft"}
+                  title={previewDraft.title}
+                  description={previewDraft.description}
+                  fields={previewDraft.questions.map((question, order) => ({
                     id: question.key,
                     type: question.type,
                     label: question.label,
@@ -1744,17 +1852,17 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                     options: question.options.map((option, index) => ({ ...option, order: index })),
                   }))}
                   themeName="custom"
-                  themeConfig={draft.design}
-                  isMultiPage={draft.isMultiPage}
-                  onEditField={editPreviewQuestion}
+                  themeConfig={previewDraft.design}
+                  isMultiPage={previewDraft.isMultiPage}
+                  onEditField={comparing ? undefined : editPreviewQuestion}
                 />
               ) : (
                 <ProfessionalFormFrame
                   themeName="custom"
-                  themeConfig={draft.design}
-                  title={screen === "password" ? draft.design.states.passwordHeading : draft.title}
+                  themeConfig={previewDraft.design}
+                  title={screen === "password" ? previewDraft.design.states.passwordHeading : previewDraft.title}
                   description={
-                    screen === "password" ? draft.design.states.passwordMessage : draft.description
+                    screen === "password" ? previewDraft.design.states.passwordMessage : previewDraft.description
                   }
                   preview
                 >
@@ -1763,31 +1871,31 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                       screen === "password" ? "professional-question-form" : "professional-success"
                     }
                   >
-                    <Sparkles size={32} style={{ color: draft.design.colors.primary }} />
+                    <Sparkles size={32} style={{ color: previewDraft.design.colors.primary }} />
                     {screen !== "password" && (
                       <h2>
                         {screen === "success"
-                          ? draft.design.states.successHeading
-                          : draft.design.states.closedHeading}
+                          ? previewDraft.design.states.successHeading
+                          : previewDraft.design.states.closedHeading}
                       </h2>
                     )}
                     {screen !== "password" && (
                       <p>
                         {screen === "success"
-                          ? draft.design.states.successMessage
-                          : draft.design.states.closedMessage}
+                          ? previewDraft.design.states.successMessage
+                          : previewDraft.design.states.closedMessage}
                       </p>
                     )}
                     {screen === "password" && (
                       <>
                         <ProfessionalInput
-                          label={draft.design.copy.passwordLabel}
+                          label={previewDraft.design.copy.passwordLabel}
                           type="password"
                           disabled
-                          placeholder={draft.design.copy.passwordPlaceholder}
+                          placeholder={previewDraft.design.copy.passwordPlaceholder}
                         />
                         <button type="button" className="professional-submit" disabled>
-                          {draft.design.copy.passwordSubmit} →
+                          {previewDraft.design.copy.passwordSubmit} →
                         </button>
                       </>
                     )}
@@ -1811,9 +1919,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
               <button
                 type="button"
                 className="ai-primary"
-                disabled={
-                  saveDraft.isPending || busy || !!draft.clarification || !draft.questions.length
-                }
+                disabled={saveDisabled}
                 onClick={handleSave}
               >
                 {saveDraft.isPending ? (
@@ -1828,6 +1934,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
           <button
             type="button"
             className="ai-text-button"
+            disabled={saveDraft.isPending}
             onClick={() => {
               if (dirty && !window.confirm("Restore the original form and discard this AI draft?"))
                 return;
@@ -1839,7 +1946,12 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
               setBase("current");
               setDesignNotice("");
               setStaleProposal(null);
-              dispatch({ type: "change", value: structuredClone(initial.current) });
+              dispatch({ type: "change", value: structuredClone(initial) });
+              setSavedSnapshot(JSON.stringify(initial));
+              setDirection(undefined);
+              setCompareRound(null);
+              setBrief("");
+              setMode("both");
               setRounds([]);
               setProposalRound(null);
               setError("");

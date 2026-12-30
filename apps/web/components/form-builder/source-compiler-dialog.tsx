@@ -345,7 +345,7 @@ export function SourceCompilerDialog({
     });
   }
 
-  async function handleCommit() {
+  async function handleCommit(asNewDraft = false) {
     if (!editedProposal || !compiled) return;
     if (!editedProposal.title.trim()) {
       setErrorMessage("Form title cannot be empty.");
@@ -364,7 +364,7 @@ export function SourceCompilerDialog({
     const activeKeys = new Set(editedProposal.questions.map((q) => q.key));
     const activeCitations = compiled.citations.filter((c) => activeKeys.has(c.questionKey));
 
-    if (onApplyProposal) {
+    if (onApplyProposal && !asNewDraft) {
       onApplyProposal(editedProposal, activeCitations);
       toast.success("Questions imported.");
       onOpenChange(false);
@@ -375,13 +375,15 @@ export function SourceCompilerDialog({
     try {
       const saved = await saveDraftMutation.mutateAsync({
         proposal: editedProposal,
+        citations: activeCitations,
         requestId: saveRequestId,
       });
       void utils.form.getUserForms.invalidate();
       void utils.form.getWorkspaceOverview.invalidate();
-      toast.success("Draft form saved. Opening Builder…");
+      toast.success(onApplyProposal ? "New draft saved in your workspace." : "Draft form saved. Opening Builder…");
       onOpenChange(false);
-      router.push(`/dashboard/forms/${saved.formId}/edit`);
+      // Stay in the editor so unpublished changes to the current form survive.
+      if (!onApplyProposal) router.push(`/dashboard/forms/${saved.formId}/edit`);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Could not save this draft.",
@@ -830,6 +832,16 @@ export function SourceCompilerDialog({
             <DialogClose className="console-button" disabled={saveDraftMutation.isPending}>
               Cancel
             </DialogClose>
+            {onApplyProposal && editedProposal && compiled && (
+              <button
+                type="button"
+                className="console-button"
+                disabled={saveDraftMutation.isPending || !editedProposal.questions.length}
+                onClick={() => void handleCommit(true)}
+              >
+                {saveDraftMutation.isPending ? "Saving…" : "Save as new draft"}
+              </button>
+            )}
             {editedProposal && compiled ? (
               <button
                 type="button"
@@ -837,7 +849,7 @@ export function SourceCompilerDialog({
                 disabled={saveDraftMutation.isPending || editedProposal.questions.length === 0}
                 onClick={() => void handleCommit()}
               >
-                {saveDraftMutation.isPending ? (
+                {saveDraftMutation.isPending && !onApplyProposal ? (
                   <>
                     <Loader2 size={15} className="console-spinner" aria-hidden="true" />
                     Saving draft…
@@ -845,7 +857,7 @@ export function SourceCompilerDialog({
                 ) : onApplyProposal ? (
                   <>
                     <Check size={15} aria-hidden="true" />
-                    Apply to form
+                    Replace questions
                   </>
                 ) : (
                   <>

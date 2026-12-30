@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_DESIGN, parseDesign } from "../shared/design";
-import { aiProposalSchema } from "../shared/ai";
+import { aiProposalSchema, projectAiValidation } from "../shared/ai";
 import { generateFromProvider, mergeDesign, estimateCostMicros } from "./services/ai";
 import {
   colorContrast,
@@ -30,6 +30,26 @@ const proposal = {
   unsupportedRequests: [],
   clarification: null,
 };
+
+test("source citations stay out of AI proposals without dropping field rules or weakening validation", () => {
+  const source = {
+    minLength: 2,
+    pattern: "^[A-Za-z]+$",
+    sourceCitation: { sourceQuote: "Private source text", questionKey: "q1" },
+  };
+  const validation = projectAiValidation(source);
+  const draft = { ...proposal, questions: [{ ...question, validation }] };
+  assert.deepEqual(validation, { minLength: 2, pattern: "^[A-Za-z]+$" });
+  assert.equal(source.sourceCitation.sourceQuote, "Private source text");
+  assert.ok(aiProposalSchema.safeParse(draft).success);
+  assert.deepEqual(projectAiValidation(null), {});
+  for (const invalid of [source, projectAiValidation({ ...source, unsupported: true })]) {
+    assert.equal(
+      aiProposalSchema.safeParse({ ...draft, questions: [{ ...question, validation: invalid }] }).success,
+      false,
+    );
+  }
+});
 
 test("a compact design recipe becomes a complete design while preserving scope, assets and locks", async () => {
   const originalFetch = globalThis.fetch,

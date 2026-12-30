@@ -21,11 +21,13 @@ import {
   aiBrandLocksSchema,
   AI_PROMPT_LIMIT,
   aiClarificationContextSchema,
+  projectAiValidation,
   type AiProposal,
 } from "../../../shared/ai";
 import {
   interviewTurnInputSchema,
   simulationInputSchema,
+  sourceCitationSchema,
   sourceCompileInputSchema,
 } from "../../../shared/review2";
 import { designSchema, parseDesign } from "../../../shared/design";
@@ -127,7 +129,7 @@ async function getSourceProposal(form: typeof forms.$inferSelect): Promise<AiPro
       placeholder: f.placeholder || "",
       required: f.required,
       options: sourceOptions[i]!.map((o) => ({ label: o.label, value: o.value })),
-      validation: f.validations || {},
+      validation: projectAiValidation(f.validations),
     })),
     design: parseDesign(form.themeConfig),
     isMultiPage: form.isMultiPage,
@@ -181,6 +183,7 @@ export const aiRouter = router({
           prompt: z.string().trim().min(1).max(AI_PROMPT_LIMIT),
           clarificationContext: aiClarificationContextSchema.optional(),
           mode: aiModeSchema,
+          direction: z.enum(["press", "botanical", "playbill", "ledger"]).optional(),
           baseDesign: designSchema,
           preferences: aiPreferencesSchema,
           locks: aiBrandLocksSchema,
@@ -304,11 +307,30 @@ export const aiRouter = router({
             responseLimit: form.responseLimit,
             expiresAt: form.expiresAt,
             isMultiPage: proposal.isMultiPage ?? form.isMultiPage,
+            interviewEnabled: form.interviewEnabled,
           })
           .returning();
+        // Keep provenance on unchanged source questions, using the authorized
+        // form as the only source of citations. New questions have no evidence.
+        const citedFields = await tx
+          .select({
+            id: fields.id,
+            type: fields.type,
+            label: fields.label,
+            citation: sql<unknown>`${fields.validations}->'sourceCitation'`,
+          })
+          .from(fields)
+          .where(
+            and(eq(fields.formId, form.id), sql`${fields.validations}->'sourceCitation' is not null`),
+          );
+        const sources = new Map(citedFields.map((field) => [field.id, field]));
         for (const [order, q] of proposal.questions.entries()) {
           const id = ids.get(q.key)!;
           const logic = q.validation.logic;
+          const original = sources.get(q.key);
+          const citation = original?.type === q.type && original.label.trim() === q.label
+            ? sourceCitationSchema.safeParse(original.citation).data
+            : undefined;
           await tx.insert(fields).values({
             id,
             formId: created!.id,
@@ -319,6 +341,7 @@ export const aiRouter = router({
             order,
             validations: {
               ...q.validation,
+              ...(citation ? { sourceCitation: citation } : {}),
               ...(logic ? { logic: { ...logic, fieldId: ids.get(logic.fieldId)! } } : {}),
             },
           });
@@ -416,6 +439,7 @@ export const aiRouter = router({
       z
         .object({
           proposal: aiProposalSchema,
+          citations: z.array(sourceCitationSchema).max(40).optional(),
           requestId: z.string().uuid(),
         })
         .strict(),
@@ -459,6 +483,7 @@ export const aiRouter = router({
           if (id) overrides[id] = value;
         }
         const design = designSchema.parse({ ...proposal.design, fieldOverrides: overrides });
+        const citations = new Map(input.citations?.map((citation) => [citation.questionKey, citation]));
         const slug = `ai-${randomUUID()}`;
         const [created] = await tx
           .insert(forms)
@@ -478,6 +503,7 @@ export const aiRouter = router({
           const id = ids.get(q.key)!;
           const logic = q.validation.logic;
           const mappedLogicId = logic ? ids.get(logic.fieldId) : undefined;
+          const sourceCitation = citations.get(q.key);
           await tx.insert(fields).values({
             id,
             formId: created!.id,
@@ -488,6 +514,7 @@ export const aiRouter = router({
             order,
             validations: {
               ...q.validation,
+              ...(sourceCitation ? { sourceCitation } : {}),
               ...(logic && mappedLogicId
                 ? { logic: { ...logic, fieldId: mappedLogicId } }
                 : { logic: undefined }),
@@ -667,7 +694,7 @@ export const aiRouter = router({
         required: f.required,
         order: f.order,
         options: optsByField.get(f.id),
-        validations: (f.validations as Record<string, unknown> | null) ?? null,
+        validations: projectAiValidation(f.validations),
       }));
 
       const selected = resolveAvailableProvider();

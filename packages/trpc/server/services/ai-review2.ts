@@ -30,8 +30,8 @@ import {
   AI_DESIGN_RECIPES,
   accentChanges,
   ensureReadableAiColors,
-  paletteChanges,
-  recipeChanges,
+  directionChanges,
+  type DesignContent,
 } from "./ai-design";
 import {
   backupProvider,
@@ -203,12 +203,10 @@ function buildSharedDesign(
     designPalette: (typeof AI_DESIGN_PALETTES)[number] | null;
     designAccent: string | null;
   },
+  forms: DesignContent[],
 ): FormDesign {
   const base = baseDesign ?? structuredClone(DEFAULT_DESIGN);
-  const recipe = [
-    ...(spec.designRecipe ? recipeChanges(spec.designRecipe) : []),
-    ...(spec.designPalette ? paletteChanges(spec.designPalette) : []),
-  ];
+  const recipe = directionChanges(base, spec.designRecipe, spec.designPalette, forms, true);
   const starting = mergeDesign(base, recipe, UNLOCKED_BRAND);
   const accent = spec.designAccent ? accentChanges(spec.designAccent, starting) : [];
   const merged = mergeDesign(starting, accent, UNLOCKED_BRAND);
@@ -265,8 +263,8 @@ export function buildSuitePrompt(input: {
       `Design a connected multi-form workflow suite with exactly ${input.stageCount} sequential forms (stages) in ONE JSON response.`,
       "Each stage is an independent form serving a distinct lifecycle step (e.g., Application -> Screening -> Onboarding -> Follow-up Feedback).",
       "If formNames is supplied, design each form for its listed title in that order. Choose a title for blank entries.",
-      "Choose a cohesive designRecipe, designPalette, and optional designAccent shared across every form in the suite.",
-      "Every stage must have a unique stageKey, concise audience-appropriate questions (4–8 practical questions per stage), unique option values on choice fields, and valid conditional dependencies within the same stage.",
+      "Choose one shared visual identity based on the audience and context. Pick designRecipe for composition and typography, designPalette for mood, and designAccent only for a specific accent. Honor named styles. Size the composition for the longest stage. Write short distinct titles and a useful next step for each stage.",
+      "Every stage must have a unique stageKey, concise audience-appropriate questions (use requested counts, otherwise 4–8 as needed), unique option values on choice fields, and valid conditional dependencies within the same stage.",
       "Use role for the respondent role. Connect stages via edges (fromKey -> toKey). Never auto-redirect to or from judges, reviewers, or staff. Only hand off matching field keys for the same respondent.",
       "Return only JSON matching the schema. Do not include images or markdown.",
     ],
@@ -279,7 +277,7 @@ export function buildSuitePrompt(input: {
       language: input.language,
     },
     designGuide: {
-      recipes: AI_DESIGN_GUIDE.recipes.map(({ id, category }) => ({ id, category })),
+      recipes: AI_DESIGN_GUIDE.recipes,
       palettes: AI_DESIGN_GUIDE.palettes,
     },
     ...(input.baseDesign ? { baseDesignSummary: { colors: withoutAssets(input.baseDesign).colors } } : {}),
@@ -471,11 +469,14 @@ export async function generateSuiteFromProvider(input: {
         message: `Return exactly ${input.stageCount} forms.`,
         path: ["stages"],
       }).parse(decoded);
-      const design = buildSharedDesign(input.baseDesign, {
-        designRecipe: parsed.designRecipe,
-        designPalette: parsed.designPalette,
-        designAccent: parsed.designAccent,
-      });
+      const design = buildSharedDesign(
+        input.baseDesign,
+        parsed,
+        parsed.stages.map((stage, index) => ({
+          title: input.formNames?.[index]?.trim() || stage.title,
+          questions: stage.questions,
+        })),
+      );
       const suite = aiSuiteProposalSchema.parse({
         suiteName: parsed.suiteName,
         description: parsed.description,
@@ -641,7 +642,7 @@ export async function compileSourceToForm(input: {
       `Convert this ${input.sourceType} source into a complete, ready-to-answer AxeForm definition.`,
       "Extract every real input/field/column accurately. Infer the best field type (short_text, long_text, email, number, single_select, multi_select, checkbox, rating, date).",
       "For every generated question, add a citation linking questionKey to a concise verbatim sourceQuote (max 200 chars), sourceLocation (e.g., 'Row 1', 'Section 2', 'Line 14', or 'Top of sheet'), and confidence ('high' | 'medium' | 'low').",
-      "Choose a cohesive designRecipe and designPalette that fits the document's domain.",
+      "Match the composition and typography to the document and its audience. Preserve the visual intent of a legible source. Prefer compact legible controls for dense records, a distinctive invitation for events, or a calm reading column for narrative questions. Honor explicit styling instructions.",
       "Do not ask clarification unless the source is completely unreadable. Return only JSON.",
     ],
     sourceType: input.sourceType,
@@ -650,7 +651,7 @@ export async function compileSourceToForm(input: {
     ...(input.questionCount ? { targetQuestionCount: input.questionCount } : {}),
     ...(input.sourceType !== "image" ? { content: input.content ?? "" } : {}),
     designGuide: {
-      recipes: AI_DESIGN_GUIDE.recipes.map(({ id, category }) => ({ id, category })),
+      recipes: AI_DESIGN_GUIDE.recipes,
       palettes: AI_DESIGN_GUIDE.palettes,
     },
   };
@@ -708,11 +709,7 @@ export async function compileSourceToForm(input: {
       const decoded = normalizeSourceCompileRaw(parseJsonLenient(content), input.sourceName);
       phase = "structure";
       const parsed = sourceCompileModelSchema.parse(decoded);
-      const design = buildSharedDesign(input.baseDesign, {
-        designRecipe: parsed.designRecipe,
-        designPalette: parsed.designPalette,
-        designAccent: parsed.designAccent,
-      });
+      const design = buildSharedDesign(input.baseDesign, parsed, [parsed]);
       const proposal = aiProposalSchema.parse({
         title: parsed.title,
         description: parsed.description,
