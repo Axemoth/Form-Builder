@@ -68,7 +68,7 @@ export default function FormResponsesPage() {
   const handleExport = async () => {
     try {
       const res = await fetchCsvContent();
-      if (res.data?.csvContent) {
+      if (res.isSuccess && res.data?.csvContent) {
         const blob = new Blob([res.data.csvContent], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -109,7 +109,7 @@ export default function FormResponsesPage() {
     return (
       <div className="text-center py-20 bg-white/20 border border-blue-600/30 rounded-2xl max-w-md mx-auto p-6">
         <h3 className="font-sans text-lg font-bold text-blue-600 mb-2">Form unavailable</h3>
-        <p className="text-xs text-slate-800/50">We could not retrieve this form's credentials.</p>
+        <p className="text-xs text-slate-800/50">Check your access to this form and try again.</p>
       </div>
     );
   }

@@ -27,6 +27,7 @@ const locations = {
   settings: "Settings",
   themes: "Theme gallery",
   suites: "Suite Studio",
+  organizations: "Organizations",
   admin: "Administration",
 };
 

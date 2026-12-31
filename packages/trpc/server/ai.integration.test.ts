@@ -68,7 +68,7 @@ test("AI integration: access, provider, quota, copies and idempotency", async ()
       questionKey: "explanation",
       sourceQuote: "Internal compiler note",
       sourceLocation: "Page 1",
-      confidence: "high",
+      confidence: "high" as const,
     };
     const design = structuredClone(DEFAULT_DESIGN);
     design.brand.logo = "/brand/logo.png";

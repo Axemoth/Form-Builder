@@ -1,3 +1,4 @@
+import { organizationRouter } from "./routes/organization/route";
 import { router } from "./trpc";
 
 import { healthRouter } from "./routes/health/route";
@@ -12,6 +13,7 @@ export const serverRouter = router({
   auth: authRouter,
   form: formRouter,
   admin: adminRouter,
+  organization: organizationRouter,
   ai: aiRouter,
   suite: suiteRouter,
 });

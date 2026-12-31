@@ -1,3 +1,4 @@
+import { isSiteAdmin } from "./services/organization-access";
 import { initTRPC, TRPCError } from "@trpc/server";
 import { OpenApiMeta } from "trpc-to-openapi";
 import { db, eq } from "@repo/database";
@@ -68,10 +69,10 @@ export const protectedProcedure = tRPCContext.procedure.use(isAuthed);
 
 // Admin Authorization Procedure (inherits 'user' from protectedProcedure)
 export const adminProcedure = protectedProcedure.use(async ({ ctx, next }) => {
-  if (ctx.user.role !== "admin") {
+  if (!isSiteAdmin(ctx.user)) {
     throw new TRPCError({
       code: "FORBIDDEN",
-      message: "Access Denied: You do not have permission to access Fleet Admiral Headquarters.",
+      message: "Site administrator access is required.",
     });
   }
 

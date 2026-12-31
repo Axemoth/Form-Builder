@@ -94,10 +94,7 @@ class UserService {
           .returning();
         user = updatedUser;
       } else {
-        // Check if this is the first user
-        const existingUsers = await db.select().from(usersTable).limit(1);
-        const isFirstUser = existingUsers.length === 0;
-        const role = isFirstUser ? "admin" : "user";
+        const role = "user";
 
         // Create new user
         const [newUser] = await db
@@ -161,10 +158,7 @@ class UserService {
     // Hash password
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
 
-    // Check if this is the first user
-    const existingUsers = await db.select().from(usersTable).limit(1);
-    const isFirstUser = existingUsers.length === 0;
-    const role = isFirstUser ? "admin" : "user";
+    const role = "user";
 
     // Create user
     const [newUser] = await db

@@ -9,8 +9,10 @@ import {
   jsonb,
   pgEnum,
   primaryKey,
+  index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 
 // ==========================================
 // PostgreSQL Native Enums
@@ -62,10 +64,43 @@ export const users = pgTable("users", {
     .defaultNow()
     .$onUpdate(() => new Date())
     .notNull(),
-});
+}, (t) => [
+  uniqueIndex("users_one_platform_admin").on(t.role).where(sql`${t.role} = 'admin'`),
+]);
 
 // Backward-compatible alias for existing imports
 export const usersTable = users;
+
+// Organization roles never modify users.role (which is platform-wide).
+export const organizations = pgTable("organizations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: varchar("name", { length: 100 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const organizationMembers = pgTable("organization_members", {
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  isAdmin: boolean("is_admin").notNull().default(false),
+  adminUntil: timestamp("admin_until", { withTimezone: true }),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.userId] }),
+  index("organization_members_user_idx").on(t.userId),
+]);
+
+// Linking a form does not change who owns it or copy any of its responses.
+export const organizationForms = pgTable("organization_forms", {
+  formId: uuid("form_id").primaryKey().references(() => forms.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+}, (t) => [index("organization_forms_org_idx").on(t.organizationId)]);
+
+export const organizationEvents = pgTable("organization_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+  description: text("description").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [index("organization_events_org_time_idx").on(t.organizationId, t.createdAt)]);
 
 // Sessions Table
 export const sessions = pgTable("sessions", {

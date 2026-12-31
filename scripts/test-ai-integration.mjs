@@ -16,7 +16,13 @@ if (!["localhost", "127.0.0.1", "[::1]"].includes(target.hostname))
 const loader = pathToFileURL(path.join(root, "apps/api/node_modules/tsx/dist/loader.mjs")).href;
 const result = spawnSync(
   process.execPath,
-  ["--import", loader, "--test", path.join(root, "packages/trpc/server/ai.integration.test.ts")],
+  [
+    "--import",
+    loader,
+    "--test",
+    path.join(root, "packages/trpc/server/ai.integration.test.ts"),
+    path.join(root, "packages/trpc/server/organization.integration.test.ts"),
+  ],
   { cwd: root, env, stdio: "inherit" },
 );
 if (result.error) throw result.error;

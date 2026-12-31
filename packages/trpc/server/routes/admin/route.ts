@@ -2,7 +2,7 @@ import { z } from "zod";
 import { adminProcedure, router } from "../../trpc";
 import { generatePath } from "../../utils/path-generator";
 import { zodUndefinedModel } from "../../schema";
-import { db, eq, and, sql, desc, ne } from "@repo/database";
+import { db, eq, and, sql, desc } from "@repo/database";
 import { forms, responses, formAnalytics, formViews, users } from "@repo/database/schema";
 import { TRPCError } from "@trpc/server";
 
@@ -157,46 +157,6 @@ export const adminRouter = router({
       };
     }),
 
-  // 3. Promote / Demote User Role
-  toggleUserRole: adminProcedure
-    .meta({ openapi: { method: "POST", path: getPath("/users/toggle-role"), tags: TAGS } })
-    .input(
-      z.object({
-        userId: z.string().uuid().describe("Target User UUID"),
-        role: z.enum(["user", "admin"]).describe("New Role"),
-      }),
-    )
-    .output(
-      z.object({
-        success: z.boolean(),
-        message: z.string(),
-      }),
-    )
-    .mutation(async ({ input, ctx }) => {
-      // Guard: Prevent self demotion
-      if (input.userId === ctx.user.id) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "Naval protocols prevent you from demoting yourself, Fleet Admiral!",
-        });
-      }
-
-      const [user] = await db.select().from(users).where(eq(users.id, input.userId));
-      if (!user) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Pirate captain not found in user files.",
-        });
-      }
-
-      await db.update(users).set({ role: input.role }).where(eq(users.id, input.userId));
-
-      return {
-        success: true,
-        message: `Successfully set ${user.name}'s rank to ${input.role.toUpperCase()}.`,
-      };
-    }),
-
   // 4. Get Grand Line Maps (All Forms)
   getForms: adminProcedure
     .meta({ openapi: { method: "GET", path: getPath("/forms"), tags: TAGS } })
@@ -289,7 +249,7 @@ export const adminRouter = router({
     .mutation(async ({ input }) => {
       const [form] = await db.select().from(forms).where(eq(forms.id, input.formId));
       if (!form) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Charted island not found." });
+        throw new TRPCError({ code: "NOT_FOUND", message: "Form not found." });
       }
 
       await db.update(forms).set({ status: input.status }).where(eq(forms.id, input.formId));
@@ -312,7 +272,7 @@ export const adminRouter = router({
     .mutation(async ({ input }) => {
       const [form] = await db.select().from(forms).where(eq(forms.id, input.formId));
       if (!form) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Charted island not found." });
+        throw new TRPCError({ code: "NOT_FOUND", message: "Form not found." });
       }
 
       await db
@@ -333,7 +293,7 @@ export const adminRouter = router({
     .mutation(async ({ input }) => {
       const [form] = await db.select().from(forms).where(eq(forms.id, input.formId));
       if (!form) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Charted island not found." });
+        throw new TRPCError({ code: "NOT_FOUND", message: "Form not found." });
       }
 
       await db.delete(forms).where(eq(forms.id, input.formId));

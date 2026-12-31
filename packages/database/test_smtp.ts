@@ -2,6 +2,8 @@ import "dotenv/config";
 import nodemailer from "nodemailer";
 
 async function main() {
+  const recipient = process.env.SMTP_TEST_RECIPIENT?.trim();
+  if (!recipient) throw new Error("Set SMTP_TEST_RECIPIENT before running the email test.");
   const host = process.env.SMTP_HOST;
   const port = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : undefined;
   const user = process.env.SMTP_USER;
@@ -42,7 +44,7 @@ async function main() {
 
     const info = await transporter.sendMail({
       from,
-      to: "rushil.gorasia@gmail.com",
+      to: recipient,
       subject: "AxeForm SMTP Verification Test",
       text: "Congratulations! Your Resend SMTP integration is 100% working and ready to dispatch survey records!",
       html: `

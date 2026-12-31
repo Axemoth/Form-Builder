@@ -1,3 +1,4 @@
+import { managesSharedForm } from "../../services/organization-access";
 import { checkReviewer, stageFor, prepareJourney } from "../../services/suite-handoff";
 import { sourceCitationSchema } from "../../../shared/review2";
 import { isSafeRegex } from "../../../shared/pattern";
@@ -288,6 +289,13 @@ async function checkFormAccess(
     .select()
     .from(formCollaborators)
     .where(and(eq(formCollaborators.formId, formId), eq(formCollaborators.userId, userId)));
+
+  if (
+    (!collab || (requiredRole === "editor" && collab.role !== "editor")) &&
+    (await managesSharedForm(formId, userId))
+  ) {
+    return { hasAccess: true, form };
+  }
 
   if (!collab) {
     return { hasAccess: false, form };
@@ -814,7 +822,7 @@ export const formRouter = router({
           .from(formCollaborators)
           .where(and(eq(formCollaborators.formId, form.id), eq(formCollaborators.userId, user.id)));
 
-        if (!isOwner && !collab) {
+        if (!isOwner && !collab && !(await managesSharedForm(form.id, user.id))) {
           throw new TRPCError({
             code: "FORBIDDEN",
             message: "You do not have permission to preview this form.",

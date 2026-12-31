@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Building2,
   Globe2,
   Layers2,
   LayoutDashboard,
@@ -11,7 +12,6 @@ import {
   ShieldCheck,
   Workflow,
 } from "lucide-react";
-import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { replaceAuthSession } from "~/lib/auth-session";
 import { trpc } from "~/trpc/client";
@@ -29,6 +29,7 @@ import {
 const pages = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { name: "Suite Studio", href: "/dashboard/suites", icon: Workflow },
+  { name: "Organizations", href: "/dashboard/organizations", icon: Building2 },
   { name: "Explore forms", href: "/explore", icon: Globe2 },
   { name: "Theme gallery", href: "/dashboard/themes", icon: Palette },
 ];
@@ -39,11 +40,8 @@ export function AppSidebar() {
   const queryClient = useQueryClient();
   const logout = trpc.auth.logout.useMutation();
   const { setOpenMobile } = useSidebar();
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  useEffect(() => {
-    setIsAdmin(localStorage.getItem("axeform_user_role") === "admin");
-  }, []);
+  const { data: profile } = trpc.auth.me.useQuery(undefined, { staleTime: 60_000 });
+  const isAdmin = profile?.role === "admin" && profile.emailVerified;
 
   return (
     <Sidebar collapsible="icon" className="console-rail">

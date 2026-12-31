@@ -92,6 +92,20 @@
       "when": 1797880738563,
       "tag": "0012_simple_katie_power",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798725391080,
+      "tag": "0013_organization_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798725433919,
+      "tag": "0014_single_platform_admin",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { managesSharedForm } from "../../services/organization-access";
 import { checkReviewer } from "../../services/suite-handoff";
 import { createHash, randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
@@ -99,7 +100,8 @@ async function getSourceForm(formId: string, userId: string) {
           eq(formCollaborators.role, "editor"),
         ),
       );
-    if (!access) throw new TRPCError({ code: "FORBIDDEN", message: "Editor access is required." });
+    if (!access && !(await managesSharedForm(formId, userId)))
+      throw new TRPCError({ code: "FORBIDDEN", message: "Editor access is required." });
   }
   return form;
 }

@@ -3,6 +3,7 @@
 import { LoadingState } from "~/components/layout/loading-state";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { trpc } from "~/trpc/client";
 import { PageHeader } from "~/components/layout/page-header";
@@ -15,8 +16,6 @@ import {
   Compass,
   TrendingUp,
   Search,
-  UserCheck,
-  UserX,
   Trash2,
   Archive,
   RefreshCw,
@@ -31,8 +30,8 @@ type TabMode = "overview" | "users" | "forms";
 
 export default function AdminPage() {
   const router = useRouter();
-  const [roleChecking, setRoleChecking] = useState(true);
-  const [isAuthorized, setIsAuthorized] = useState(false);
+  const profile = trpc.auth.me.useQuery(undefined, { staleTime: 0, retry: false });
+  const isAuthorized = profile.data?.role === "admin" && profile.data.emailVerified;
   const [activeTab, setActiveTab] = useState<TabMode>("overview");
 
   // User States
@@ -45,17 +44,8 @@ export default function AdminPage() {
 
   // Security Check
   useEffect(() => {
-    const role = localStorage.getItem("axeform_user_role");
-    if (role !== "admin") {
-      toast.error("Access Denied: You do not possess Administrator permissions!");
-      setTimeout(() => {
-        router.push("/dashboard");
-      }, 1000);
-    } else {
-      setIsAuthorized(true);
-      setRoleChecking(false);
-    }
-  }, [router]);
+    if (profile.data && !isAuthorized) router.replace("/dashboard/organizations");
+  }, [profile.data, isAuthorized, router]);
 
   // tRPC Admin queries
   const statsQuery = trpc.admin.getAdminStats.useQuery(undefined, {
@@ -88,17 +78,6 @@ export default function AdminPage() {
   );
 
   // Mutations
-  const toggleRoleMutation = trpc.admin.toggleUserRole.useMutation({
-    onSuccess: (res) => {
-      toast.success(res.message);
-      usersQuery.refetch();
-      statsQuery.refetch();
-    },
-    onError: (err) => {
-      toast.error(err.message || "Failed to update user role.");
-    },
-  });
-
   const updateStatusMutation = trpc.admin.adminUpdateFormStatus.useMutation({
     onSuccess: (res) => {
       toast.success(res.message);
@@ -131,11 +110,6 @@ export default function AdminPage() {
   });
 
   // Action Handlers
-  const handleToggleUserRole = (userId: string, currentRole: string) => {
-    const nextRole = currentRole === "admin" ? "user" : "admin";
-    toggleRoleMutation.mutate({ userId, role: nextRole });
-  };
-
   const handleUpdateFormStatus = (formId: string, currentStatus: string) => {
     const statuses: ("draft" | "published" | "unpublished")[] = [
       "draft",
@@ -161,7 +135,7 @@ export default function AdminPage() {
     }
   };
 
-  if (roleChecking || !isAuthorized) {
+  if (!isAuthorized) {
     return <LoadingState label="Checking administrator permissions…" />;
   }
 
@@ -174,18 +148,23 @@ export default function AdminPage() {
         title="Admin Control Panel"
         description="Platform-wide administration area. Monitor overall performance, manage users, and oversee all active forms."
         actions={
-          <Button
-            onClick={() => {
-              statsQuery.refetch();
-              usersQuery.refetch();
-              formsQuery.refetch();
-              toast.success("Platform statistics and registries updated successfully.");
-            }}
-            className="bg-white/80 hover:bg-slate-200 border border-blue-600/20 text-blue-600 rounded-xl px-4 py-2 font-semibold flex items-center gap-2 text-xs"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Refresh data
-          </Button>
+          <>
+            <Link className="text-sm font-semibold underline" href="/dashboard/organizations">
+              Manage organizations
+            </Link>
+            <Button
+              onClick={() => {
+                statsQuery.refetch();
+                usersQuery.refetch();
+                formsQuery.refetch();
+                toast.success("Platform statistics and registries updated successfully.");
+              }}
+              className="bg-white/80 hover:bg-slate-200 border border-blue-600/20 text-blue-600 rounded-xl px-4 py-2 font-semibold flex items-center gap-2 text-xs"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh data
+            </Button>
+          </>
         }
       />
 
@@ -273,9 +252,8 @@ export default function AdminPage() {
               Administrative Guidelines
             </h3>
             <p className="text-xs text-slate-800/60 leading-relaxed mb-4">
-              Welcome back to the **AxeForm Control Room**. You are currently managing a database
-              containing <strong>{globalStats?.totalUsers ?? "..."} Registered Users</strong> and
-              their respective form endpoints.
+              Only the site admin can grant organization admin access. Each grant applies to one
+              organization.
             </p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-6">
               <div className="p-4 rounded-2xl bg-slate-50/40 border border-slate-200/30 space-y-2">
@@ -283,9 +261,8 @@ export default function AdminPage() {
                   User Controls
                 </span>
                 <p className="text-xs text-slate-800/50 leading-relaxed">
-                  Utilize the <strong>User Management</strong> roster to look up registered
-                  credentials, promote standard members to administrative status, or modify
-                  permissions.
+                  Find a verified account below. In Organizations, enter its email and select a role
+                  and duration.
                 </p>
               </div>
               <div className="p-4 rounded-2xl bg-slate-50/40 border border-slate-200/30 space-y-2">
@@ -419,7 +396,7 @@ export default function AdminPage() {
                               : "bg-slate-200/60 text-slate-800/60 border border-slate-200",
                           )}
                         >
-                          {user.role}
+                          {user.role === "admin" ? "Site admin" : "User"}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-center font-bold font-mono text-blue-600">
@@ -429,27 +406,13 @@ export default function AdminPage() {
                         {new Date(user.createdAt).toLocaleDateString()}
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <Button
-                          onClick={() => handleToggleUserRole(user.id, user.role)}
-                          className={cn(
-                            "rounded-lg px-2.5 py-1 font-sans text-[10px] font-bold uppercase flex items-center gap-1 inline-flex transition-all",
-                            user.role === "admin"
-                              ? "bg-blue-600/10 border border-blue-600/30 text-blue-600 hover:bg-blue-600/20"
-                              : "bg-blue-600/10 border border-blue-600/30 text-blue-600 hover:bg-blue-600/20",
-                          )}
-                        >
-                          {user.role === "admin" ? (
-                            <>
-                              <UserX className="w-3.5 h-3.5" />
-                              Demote
-                            </>
-                          ) : (
-                            <>
-                              <UserCheck className="w-3.5 h-3.5" />
-                              Promote
-                            </>
-                          )}
-                        </Button>
+                        {user.role === "admin" ? (
+                          "Site admin"
+                        ) : (
+                          <Link className="underline" href="/dashboard/organizations">
+                            Organization access
+                          </Link>
+                        )}
                       </td>
                     </tr>
                   ))}

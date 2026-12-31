@@ -276,8 +276,8 @@ test("local Custom Studio integration: persistence, permissions, presets, clonin
     );
     await t.test("signing out revokes the active session only", async () => {
       assert.ok((await owner.auth.logout()).success);
-      await assert.rejects(owner.auth.me(), {code:"UNAUTHORIZED"});
-      assert.ok((await viewer.auth.me()).id);
+      await assert.rejects(owner.auth.me(undefined), {code:"UNAUTHORIZED"});
+      assert.ok((await viewer.auth.me(undefined)).id);
     });
   } finally {
     if (createdUserIds.length) await db.delete(users).where(inArray(users.id, createdUserIds));

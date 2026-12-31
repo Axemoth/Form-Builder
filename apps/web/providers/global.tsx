@@ -12,14 +12,22 @@ import { createTRPCHttpBatchClientClient } from "~/trpc/create-client";
 
 export const GlobalProviders: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const pathname = usePathname();
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: { refetchOnMount: true, staleTime: Infinity, retry: retryWorkspaceQuery },
-        },
-      }),
-  );
+  const [queryClient] = useState(() => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { refetchOnMount: true, staleTime: Infinity, retry: retryWorkspaceQuery },
+      },
+    });
+    // Role changes and time-limited grants can invalidate access during the session.
+    for (const key of [
+      ["organization"], ["admin"], ["form", "getFormById"], ["form", "getFormResponses"],
+      ["form", "getFormAnalytics"], ["form", "exportResponsesToCsv"],
+      ["form", "getEmailNotificationSettings"], ["form", "getFormCollaborators"],
+    ]) {
+      client.setQueryDefaults([key], { staleTime: 0, gcTime: 0 });
+    }
+    return client;
+  });
   const [trpcClient] = useState(() =>
     trpc.createClient({
       links: [createTRPCHttpBatchClientClient()],
