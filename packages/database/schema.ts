@@ -75,6 +75,8 @@ export const usersTable = users;
 export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: varchar("name", { length: 100 }).notNull(),
+  approvalRequired: boolean("approval_required").default(false).notNull(),
+  branding: jsonb("branding").$type<{logo:string;primary:string;page:string}>(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -91,6 +93,9 @@ export const organizationMembers = pgTable("organization_members", {
 // Linking a form does not change who owns it or copy any of its responses.
 export const organizationForms = pgTable("organization_forms", {
   formId: uuid("form_id").primaryKey().references(() => forms.id, { onDelete: "cascade" }),
+  reviewId: uuid("review_id"),
+  requestedAt: timestamp("requested_at", {withTimezone:true}),
+  feedback: text("feedback"),
   organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
 }, (t) => [index("organization_forms_org_idx").on(t.organizationId)]);
 

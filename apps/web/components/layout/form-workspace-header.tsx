@@ -46,6 +46,20 @@ export function FormWorkspaceHeader({
   const utils = trpc.useUtils();
   const updateStatusMutation = trpc.form.updateForm.useMutation();
 
+  // The parent workspace loads this record. Subscribe without issuing a second request.
+  const policy = trpc.form.getFormById.useQuery({ id: formId }, { enabled: false }).data
+    ?.publication;
+  const requiresReview = policy && !policy.manager;
+  const request = trpc.organization.review.useMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        utils.form.getFormById.invalidate({ id: formId }),
+        utils.organization.invalidate(),
+      ]);
+      toast.success("Sent for approval.");
+    },
+    onError: (error) => toast.error(error.message),
+  });
   const tabs = [
     {
       id: "design",
@@ -117,7 +131,7 @@ export function FormWorkspaceHeader({
         <div className="workspace-form-toolbar">
           <Select
             value={status}
-            disabled={updateStatusMutation.isPending}
+            disabled={updateStatusMutation.isPending || policy?.pending}
             onValueChange={(value) => updateStatus(value as "draft" | "published" | "unpublished")}
           >
             <SelectTrigger
@@ -128,7 +142,9 @@ export function FormWorkspaceHeader({
             </SelectTrigger>
             <SelectContent className="professional-ui">
               <SelectItem value="draft">Draft</SelectItem>
-              <SelectItem value="published">Published</SelectItem>
+              <SelectItem value="published" disabled={!!requiresReview}>
+                Published
+              </SelectItem>
               <SelectItem value="unpublished">Unpublished</SelectItem>
             </SelectContent>
           </Select>
@@ -149,7 +165,7 @@ export function FormWorkspaceHeader({
             <button
               type="button"
               className="workspace-save-button"
-              disabled={isSaving || !isDirty}
+              disabled={isSaving || !isDirty || policy?.pending}
               onClick={onSave}
             >
               {isSaving ? "Saving…" : "Save changes"}
@@ -173,13 +189,39 @@ export function FormWorkspaceHeader({
       <div className={`workspace-status-note status-${status}`}>
         <Info size={16} />
         <p>
-          {status === "draft"
-            ? "This form is a draft. Publish it when you’re ready to collect responses."
-            : status === "published"
-              ? "Your form is live and ready to collect responses."
-              : "Responses are paused. Publish this form again whenever you’re ready."}
+          {policy?.pending
+            ? "Awaiting approval. This draft is locked until review is complete."
+            : requiresReview
+              ? status === "published"
+                ? "Unpublish before editing. Changes require approval."
+                : policy.feedback
+                  ? "Changes requested · " + policy.feedback
+                  : "Save your changes before requesting approval from " + policy.name + "."
+              : status === "draft"
+                ? "This form is a draft. Publish it when you’re ready to collect responses."
+                : status === "published"
+                  ? "Your form is live and ready to collect responses."
+                  : "Responses are paused. Publish this form again whenever you’re ready."}
         </p>
-        {status === "published" ? (
+        {policy?.pending ? (
+          <Link href={"/dashboard/organizations?org=" + policy.organizationId + "#shared-forms"}>
+            View request
+          </Link>
+        ) : requiresReview && status !== "published" ? (
+          policy.owner ? (
+            <button
+              type="button"
+              disabled={isDirty || isSaving || request.isPending}
+              onClick={() =>
+                request.mutate({ organizationId: policy.organizationId, formId, action: "request" })
+              }
+            >
+              Request approval
+            </button>
+          ) : (
+            <span>Only the owner can request approval.</span>
+          )
+        ) : status === "published" ? (
           <button type="button" onClick={handleShare}>
             Copy form link <Share2 size={13} />
           </button>

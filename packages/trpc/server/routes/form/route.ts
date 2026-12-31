@@ -1,3 +1,4 @@
+import { guardFormWrite, publication, respondentDesign } from "../../services/organization-publishing";
 import { managesSharedForm } from "../../services/organization-access";
 import { checkReviewer, stageFor, prepareJourney } from "../../services/suite-handoff";
 import { sourceCitationSchema } from "../../../shared/review2";
@@ -507,7 +508,10 @@ export const formRouter = router({
         updateData.slug = input.slug;
       }
 
-      await db.update(forms).set(updateData).where(eq(forms.id, input.id));
+      await db.transaction(async tx=>{
+        await guardFormWrite(tx,input.id,ctx.user,input.status==="published"?"publish":input.status&&Object.keys(input).every(key=>key==="id"||key==="status")?"pause":"edit");
+        await tx.update(forms).set(updateData).where(eq(forms.id, input.id));
+      });
 
       return {
         success: true,
@@ -558,6 +562,7 @@ export const formRouter = router({
       // Sync operation wrapped in a clean Transaction
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await db.transaction(async (tx: any) => {
+        await guardFormWrite(tx,input.formId,ctx.user);
         const inputFieldIds = input.fields
           .map((f) => f.id)
           .filter((id): id is string => typeof id === "string");
@@ -980,8 +985,7 @@ export const formRouter = router({
         submitButtonText: form.submitButtonText,
         successMessage: form.successMessage,
         redirectUrl: form.redirectUrl,
-        themeName: form.themeName,
-        themeConfig: form.themeConfig ? parseDesign(form.themeConfig) : null,
+        ...await respondentDesign(form),
         requireEmail: form.requireEmail,
         allowMultipleResponses: form.allowMultipleResponses,
         isPasswordProtected,
@@ -2256,6 +2260,7 @@ export const formRouter = router({
       z.object({
         id: z.string().uuid(),
         userId: z.string().uuid(),
+        publication:z.object({organizationId:z.string(),name:z.string(),manager:z.boolean(),owner:z.boolean(),pending:z.boolean(),feedback:z.string().nullable()}).nullable(),
         title: z.string(),
         description: z.string().nullable(),
         slug: z.string(),
@@ -2349,6 +2354,7 @@ export const formRouter = router({
       return {
         id: form.id,
         userId: form.userId,
+        publication:await publication(form.id,ctx.user),
         title: form.title,
         description: form.description,
         slug: form.slug,
@@ -2506,7 +2512,10 @@ export const formRouter = router({
       if (!hasAccess) {
         throw new TRPCError({ code: "FORBIDDEN", message: "Forbidden" });
       }
-      await db.update(forms).set({ isArchived: true }).where(eq(forms.id, input.id));
+      await db.transaction(async tx=>{
+        await guardFormWrite(tx,input.id,ctx.user,"pause");
+        await tx.update(forms).set({ isArchived: true }).where(eq(forms.id, input.id));
+      });
       return { success: true, message: "Form archived successfully" };
     }),
 
@@ -2523,7 +2532,10 @@ export const formRouter = router({
       if (!hasAccess) {
         throw new TRPCError({ code: "FORBIDDEN", message: "Forbidden" });
       }
-      await db.update(forms).set({ isArchived: false }).where(eq(forms.id, input.id));
+      await db.transaction(async tx=>{
+        await guardFormWrite(tx,input.id,ctx.user,"pause");
+        await tx.update(forms).set({ isArchived: false }).where(eq(forms.id, input.id));
+      });
       return { success: true, message: "Form restored successfully" };
     }),
 
@@ -2793,10 +2805,13 @@ export const formRouter = router({
           message:
             "Question styles must belong to this form. Refresh the form if a question was removed.",
         });
-      await db
+      await db.transaction(async tx=>{
+        await guardFormWrite(tx,input.formId,ctx.user,"edit");
+        await tx
         .update(forms)
         .set({ themeName: "custom", themeConfig: input.config })
         .where(eq(forms.id, input.formId));
+      });
       return { success: true };
     }),
 

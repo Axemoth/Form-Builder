@@ -1,3 +1,4 @@
+import { guardFormWrite } from "../../services/organization-publishing";
 import { managesSharedForm } from "../../services/organization-access";
 import { checkReviewer } from "../../services/suite-handoff";
 import { createHash, randomUUID } from "node:crypto";
@@ -774,10 +775,13 @@ export const aiRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       await getSourceForm(input.formId, ctx.user.id);
-      await db
+      await db.transaction(async tx=>{
+        await guardFormWrite(tx,input.formId,ctx.user,"edit");
+        await tx
         .update(forms)
         .set({ interviewEnabled: input.enabled })
         .where(eq(forms.id, input.formId));
+      });
       return { formId: input.formId, interviewEnabled: input.enabled };
     }),
 });

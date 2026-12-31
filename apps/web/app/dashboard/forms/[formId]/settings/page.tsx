@@ -370,7 +370,7 @@ export default function FormSettingsPage() {
                       <SelectItem value="draft" className="text-xs hover:bg-slate-200/60">
                         Draft
                       </SelectItem>
-                      <SelectItem value="published" className="text-xs hover:bg-slate-200/60">
+                      <SelectItem value="published" disabled={!!form.publication&&!form.publication.manager} className="text-xs hover:bg-slate-200/60">
                         Published
                       </SelectItem>
                       <SelectItem value="unpublished" className="text-xs hover:bg-slate-200/60">

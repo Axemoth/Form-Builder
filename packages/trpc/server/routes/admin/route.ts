@@ -1,3 +1,4 @@
+import { guardFormWrite, checkReviewerPassword } from "../../services/organization-publishing";
 import { z } from "zod";
 import { adminProcedure, router } from "../../trpc";
 import { generatePath } from "../../utils/path-generator";
@@ -246,13 +247,17 @@ export const adminRouter = router({
       }),
     )
     .output(z.object({ success: z.boolean(), message: z.string() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input,ctx }) => {
       const [form] = await db.select().from(forms).where(eq(forms.id, input.formId));
       if (!form) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Form not found." });
       }
 
-      await db.update(forms).set({ status: input.status }).where(eq(forms.id, input.formId));
+      await db.transaction(async tx=>{
+        await guardFormWrite(tx,input.formId,ctx.user,input.status==="published"?"publish":"pause");
+        if(input.status==="published")await checkReviewerPassword(tx,form);
+        await tx.update(forms).set({ status: input.status }).where(eq(forms.id, input.formId));
+      });
       return {
         success: true,
         message: `Successfully set form status to ${input.status.toUpperCase()}.`,
@@ -269,16 +274,19 @@ export const adminRouter = router({
       }),
     )
     .output(z.object({ success: z.boolean(), message: z.string() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input,ctx }) => {
       const [form] = await db.select().from(forms).where(eq(forms.id, input.formId));
       if (!form) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Form not found." });
       }
 
-      await db
+      await db.transaction(async tx=>{
+        await guardFormWrite(tx,input.formId,ctx.user,"pause");
+        await tx
         .update(forms)
         .set({ isArchived: input.isArchived })
         .where(eq(forms.id, input.formId));
+      });
       return {
         success: true,
         message: input.isArchived ? "Form successfully archived." : "Form successfully restored.",

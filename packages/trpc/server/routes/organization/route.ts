@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { checkReviewerPassword } from "../../services/organization-publishing";
+import { designAsset } from "../../../shared/design";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { and, asc, db, desc, eq, inArray, isNull, sql } from "@repo/database";
@@ -36,7 +39,13 @@ async function access(tx: Tx, orgId: string, actor: Actor, write = false) {
     if (!org) throw forbidden();
   }
   const [row] = await tx
-    .select({ id: orgs.id, name: orgs.name, member: members.userId, admin: activeAdmin })
+    .select({
+      id: orgs.id,
+      name: orgs.name,
+      approvalRequired: orgs.approvalRequired,
+      member: members.userId,
+      admin: activeAdmin,
+    })
     .from(orgs)
     .leftJoin(members, and(eq(members.organizationId, orgs.id), eq(members.userId, actor.id)))
     .where(eq(orgs.id, orgId));
@@ -44,6 +53,7 @@ async function access(tx: Tx, orgId: string, actor: Actor, write = false) {
   return {
     id: row.id,
     name: row.name,
+    approvalRequired: row.approvalRequired,
     canGrant: isSiteAdmin(actor),
     canManage: isSiteAdmin(actor) || !!(row.admin && actor.emailVerified),
   };
@@ -102,6 +112,9 @@ export const organizationRouter = router({
           archived: forms.isArchived,
           owner: users.name,
           ownerId: forms.userId,
+          reviewId: links.reviewId,
+          requestedAt: links.requestedAt,
+          feedback: links.feedback,
         })
         .from(links)
         .innerJoin(forms, eq(forms.id, links.formId))
@@ -142,9 +155,158 @@ export const organizationRouter = router({
             .orderBy(desc(events.createdAt))
             .limit(20)
         : [];
-      return { ...org, people, history, shared, available };
+      const [settings] = await tx
+        .select({ branding: orgs.branding })
+        .from(orgs)
+        .where(eq(orgs.id, org.id));
+      return {
+        ...org,
+        viewerId: ctx.user.id,
+        branding: settings?.branding ?? null,
+        people,
+        history,
+        shared,
+        available,
+      };
     }),
   ),
+
+  policy: protectedProcedure
+    .input(scope.extend({ required: z.boolean() }))
+    .mutation(({ ctx, input }) =>
+      db.transaction(async (tx) => {
+        const org = await access(tx, input.organizationId, ctx.user, true);
+        if (!org.canManage) throw forbidden();
+        await tx.update(orgs).set({ approvalRequired: input.required }).where(eq(orgs.id, org.id));
+        if (!input.required)
+          await tx
+            .update(links)
+            .set({ reviewId: null, requestedAt: null, feedback: null })
+            .where(eq(links.organizationId, org.id));
+        await record(
+          tx,
+          org.id,
+          ctx.user.id,
+          input.required
+            ? "Required approval for member publishing"
+            : "Turned off approval and cleared review requests",
+        );
+        return { success: true };
+      }),
+    ),
+
+  branding: protectedProcedure
+    .input(
+      scope.extend({
+        branding: z
+          .object({
+            logo: designAsset.refine(
+              (value) => !value || value.startsWith("data:image/"),
+              "Upload a logo image.",
+            ),
+            primary: z.string().regex(/^#[a-fA-F0-9]{6}$/),
+            page: z.string().regex(/^#[a-fA-F0-9]{6}$/),
+          })
+          .strict()
+          .nullable(),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      db.transaction(async (tx) => {
+        const org = await access(tx, input.organizationId, ctx.user, true);
+        if (!org.canManage) throw forbidden();
+        await tx.update(orgs).set({ branding: input.branding }).where(eq(orgs.id, org.id));
+        await record(
+          tx,
+          org.id,
+          ctx.user.id,
+          input.branding
+            ? "Applied organization branding to shared forms"
+            : "Restored individual form designs",
+        );
+        return { success: true };
+      }),
+    ),
+
+  review: protectedProcedure
+    .input(
+      scope.extend({
+        formId: z.string().uuid(),
+        action: z.enum(["request", "withdraw", "approve", "return"]),
+        reviewId: z.string().uuid().optional(),
+        feedback: z.string().trim().max(500).optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      db.transaction(async (tx) => {
+        const org = await access(tx, input.organizationId, ctx.user, true);
+
+        const [form] = await tx
+          .select({
+            id: forms.id,
+            owner: forms.userId,
+            status: forms.status,
+            title: forms.title,
+            passwordHash: forms.passwordHash,
+            archived: forms.isArchived,
+            reviewId: links.reviewId,
+          })
+          .from(forms)
+          .innerJoin(links, eq(links.formId, forms.id))
+          .where(and(eq(forms.id, input.formId), eq(links.organizationId, org.id)))
+          .for("update");
+        if (!form) throw forbidden();
+        if (!org.approvalRequired)
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "Approval is off. Publish from the form workspace.",
+          });
+        const { action } = input;
+        if (action === "request" || action === "withdraw") {
+          if (form.owner !== ctx.user.id) throw forbidden();
+        } else if (!org.canManage || form.owner === ctx.user.id) throw forbidden();
+        if (
+          action === "request"
+            ? !!form.reviewId
+            : !form.reviewId || input.reviewId !== form.reviewId
+        )
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "This request has changed. Refresh the organization.",
+          });
+        if (action === "request" || action === "approve") {
+          if (form.archived || form.status === "published")
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Only active drafts and unpublished forms can be submitted.",
+            });
+          await checkReviewerPassword(tx, form);
+        }
+        if (action === "return" && !input.feedback)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Explain which changes are needed.",
+          });
+        if (action === "approve")
+          await tx.update(forms).set({ status: "published" }).where(eq(forms.id, form.id));
+        await tx
+          .update(links)
+          .set({
+            reviewId: action === "request" ? randomUUID() : null,
+            requestedAt: action === "request" ? new Date() : null,
+            feedback: action === "return" ? input.feedback! : null,
+          })
+          .where(and(eq(links.organizationId, org.id), eq(links.formId, form.id)));
+        const description = {
+          request: "Requested review of",
+          withdraw: "Withdrew request for",
+          approve: "Approved and published",
+          return: "Requested changes to",
+        }[action];
+        await record(tx, org.id, ctx.user.id, description + " “" + form.title + "”");
+        return { success: true };
+      }),
+    ),
 
   setAccess: protectedProcedure
     .input(
@@ -248,13 +410,24 @@ export const organizationRouter = router({
       db.transaction(async (tx) => {
         const org = await access(tx, input.organizationId, ctx.user, true);
         const [form] = await tx
-          .select({ owner: forms.userId, title: forms.title, archived: forms.isArchived })
+          .select({
+            owner: forms.userId,
+            title: forms.title,
+            archived: forms.isArchived,
+            status: forms.status,
+          })
           .from(forms)
           .where(eq(forms.id, input.formId))
           .for("update");
         if (!form) throw forbidden();
         if (input.shared) {
           if (form.owner !== ctx.user.id || form.archived) throw forbidden();
+          if (org.approvalRequired && !org.canManage && form.status === "published")
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message:
+                "Unpublish this form before sharing it with an organization that requires approval.",
+            });
           const result = await tx
             .insert(links)
             .values({ organizationId: org.id, formId: input.formId })

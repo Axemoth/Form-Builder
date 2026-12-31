@@ -1,3 +1,4 @@
+import { guardFormWrite } from "../../services/organization-publishing";
 import { protectSuite, needsReviewerAccess } from "../../../shared/suite-policy";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -521,6 +522,7 @@ export const suiteRouter = router({
         if (locked) throw new TRPCError({ code: "BAD_REQUEST",
           message: "Set a password in Settings for " + locked.title + " before publishing reviewer stages." });
         if (members.length === 0) return { publishedCount: 0 };
+        for(const id of members.map(m=>m.formId).sort())await guardFormWrite(tx,id,ctx.user,"suite");
         const updated = await tx
           .update(forms)
           .set({ status: "published" })
