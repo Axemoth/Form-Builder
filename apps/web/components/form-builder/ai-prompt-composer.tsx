@@ -5,6 +5,7 @@ import { ArrowUp, CornerDownLeft, ImagePlus, Loader2, Sparkles, Square, X } from
 import { AI_PROMPT_LIMIT, type AiMode } from "@repo/trpc/shared/ai";
 
 type Props = {
+  language?:string;
   value: string;
   onChange: (value: string) => void;
   mode: AiMode;
@@ -24,6 +25,7 @@ type Props = {
 };
 
 export function AiPromptComposer({
+  language,
   value,
   onChange,
   mode,
@@ -113,7 +115,7 @@ export function AiPromptComposer({
     {
       label: "Translate form",
       prompt:
-        "Translate the questions, choices, buttons, and screen messages into Spanish. Keep the structure, validation, and appearance.",
+        `Translate the questions, choices, buttons, and screen messages into ${language?.trim() || "Spanish"}. Keep the structure, validation, and appearance.`,
       mode: "both",
     },
   ] as const;

@@ -980,3 +980,44 @@ test("Google sign-in continues on the local callback origin", async ({ page }) =
     "google-test-token",
   );
 });
+
+test("AI Studio follow-up blocks work offline, undo and save real branching logic",async({page})=>{
+ const f=await setup(page,{configured:false});
+ await page.getByText("Insert a conditional follow-up").click();
+ const rsvp=page.getByRole("button",{name:/Event RSVP.*Yes/});
+ await rsvp.click();
+ await expect(page.getByRole("tab",{name:/Questions \(3\)/})).toBeVisible();
+ await page.getByRole("button",{name:"Undo draft change"}).click();
+ await expect(page.getByRole("tab",{name:/Questions \(1\)/})).toBeVisible();
+ await page.getByRole("button",{name:"Redo draft change"}).click();
+ await page.getByRole("button",{name:"Save as new draft"}).click();
+ await expect.poll(()=>f.saveInputs.length).toBe(1);
+ const [,parent,child]=f.saveInputs[0].proposal.questions;
+ expect(child.validation.logic).toEqual({fieldId:parent.key,value:parent.options[0].value});
+ expect(child.validation.min).toBe(1);
+ expect(f.generateInputs).toHaveLength(0);
+});
+test("AI Studio targeted rewrite keeps draft title, logic and unsent instructions",async({page})=>{
+ const f=await setup(page);
+ await describe(page);
+ await questions(page);
+ await page.getByRole("button",{name:"Rewrite just this question"}).click();
+ await expect(page.getByRole("button",{name:"Apply draft"})).toBeVisible();
+ await expect(page.getByLabel("AI instructions")).toHaveValue("A fictional onboarding form");
+ await expect(page.getByLabel("Form title")).toHaveValue("Original form");
+ await expect(page.getByLabel("Question",{exact:true})).toHaveValue("Generated question");
+ expect(f.generateInputs[0].mode).toBe("questions");
+ await page.getByRole("button",{name:"Save as new draft"}).click();
+ await expect.poll(()=>f.saveInputs.length).toBe(1);
+ expect(f.saveInputs[0].proposal.questions[0]).toEqual({...original,label:"Generated question"});
+});
+test("AI Studio translates into the chosen language and turns checks into editable instructions",async({page})=>{
+ await setup(page);
+ await page.getByText("Audience, language & tone",{exact:true}).click();
+ await page.getByLabel("Language",{exact:true}).fill("Gujarati");
+ await page.getByRole("button",{name:"Translate form"}).click();
+ await expect(page.getByLabel("AI instructions")).toHaveValue(/into Gujarati/);
+ await page.getByRole("button",{name:/Quality .*Grade/}).click();
+ await page.getByRole("button",{name:"Add fix to instructions"}).first().click();
+ await expect(page.getByLabel("AI instructions")).toHaveValue(/into Gujarati[\s\S]*Keep unrelated questions/);
+});

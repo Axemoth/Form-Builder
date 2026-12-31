@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useReducer, useRef, useState } from "react";
+import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import Link from "next/link";
@@ -38,7 +39,7 @@ import {
   designFromTemplate,
   type FormDesign,
 } from "@repo/trpc/shared/design";
-import { analyzeFormQuality } from "@repo/trpc/shared/form-quality";
+import { analyzeFormQuality, contrastRatio } from "@repo/trpc/shared/form-quality";
 import {
   aiProposalSchema,
   projectAiValidation,
@@ -143,6 +144,11 @@ const DIRECTIONS = [
     name: "Ledger",
     prompt: "Use the ledger recipe with a slate palette, a compact wide layout, quiet blue rules and precise labels.",
   },
+] as const;
+const FOLLOW_UPS = [
+  {name:"Event RSVP",question:"Will you attend?",choices:["Yes","No"],trigger:0,follow:"How many seats should we reserve?",type:"number"},
+  {name:"Feedback",question:"How was your experience?",choices:["Great","Okay","Needs work"],trigger:2,follow:"What could we improve?",type:"long_text"},
+  {name:"Contact permission",question:"May we email you about this response?",choices:["Yes","No"],trigger:0,follow:"Which email address should we use?",type:"email"},
 ] as const;
 const RESTYLE_BRIEF = "Restyle this form and keep the existing questions.";
 const EXAMPLES = [
@@ -389,8 +395,43 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
     cursor[parts.at(-1)!] = value;
     edit(next);
   }
-  async function handleGenerate() {
-    if (!brief.trim() || busy || saveDraft.isPending || !configured || outOfGenerations) return;
+  const checksRef=useRef<HTMLDetailsElement>(null);
+  function addFollowUp(block:typeof FOLLOW_UPS[number]){
+    if(draft.questions.length>38||draft.clarification||comparing||busy||saveDraft.isPending)return;
+    const key=crypto.randomUUID(), child=crypto.randomUUID();
+    const options=block.choices.map((label,i)=>({label,value:"answer-"+i}));
+    const parent:Question={key,type:"single_select",label:block.question,placeholder:"",required:true,options,validation:{}};
+    const follow:Question={key:child,label:block.follow,type:block.type,placeholder:"",options:[],required:block.type!=="long_text",validation:{logic:{fieldId:key,value:options[block.trigger]!.value},...(block.type==="number"?{min:1}:{})}};
+    edit({...draft,questions:[...draft.questions,parent,follow]});
+    setScreen("form");
+    toast.success("Follow-up added. Choose “"+options[block.trigger]!.label+"” in the preview to reveal it.");
+  }
+  function openChecks(){
+    setCompareRound(null);
+    setPreviewExpanded(false);
+    setTool("brief");
+    requestAnimationFrame(()=>{
+      const el=checksRef.current;
+      if(el){el.open=true;el.querySelector("summary")?.focus();el.scrollIntoView({block:"nearest"});}
+    });
+  }
+  function planFix(prompt:string,visual:boolean){
+    const instructions=prompt+" Keep unrelated questions, validation and conditional rules intact.";
+    const next=[brief.trim(),instructions].filter(Boolean).join("\n");
+    if(next.length>AI_PROMPT_LIMIT){toast.error("Shorten the current instructions to add this fix.");return;}
+    setBrief(next);setMode(brief.trim()?"both":visual?"design":"questions");
+    setDirection(undefined);focusAssistant();
+  }
+  function repairContrast(){
+    const next=structuredClone(draft);
+    const c=next.design.colors;
+    for(const [fg,bg] of [["text","page"],["label","card"],["inputText","input"],["buttonText","primary"]] as const){
+      if((contrastRatio(c[fg],c[bg])??0)<4.5)c[fg]=(contrastRatio("#000000",c[bg])??0)>=4.5?"#000000":"#ffffff";
+    }
+    edit(next);
+  }
+  async function handleGenerate(target?:Question) {
+    if ((!target&&!brief.trim()) || busy || saveDraft.isPending || !configured || outOfGenerations) return;
     const parsed = aiProposalSchema.safeParse(draft);
     if (!parsed.success) {
       setError(
@@ -398,8 +439,9 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
       );
       return;
     }
-    const typedBrief = brief.trim();
-    const submittedBrief = direction && mode !== "questions"
+    const requestMode=target?"questions":mode;
+    const typedBrief=target?"Rewrite only the label of question "+(draft.questions.findIndex(q=>q.key===target.key)+1)+" (“"+target.label+"”) in concise, neutral language. Keep all keys, order, meaning, choices, conditions and other questions unchanged. Return the whole form.":brief.trim();
+    const submittedBrief = direction && requestMode !== "questions"
       ? typedBrief + "\n\n" + direction.prompt
       : typedBrief;
     if (submittedBrief.length > AI_PROMPT_LIMIT) {
@@ -421,35 +463,40 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
     setStaleProposal(null);
     setRounds((current) => [
       ...current.slice(-7),
-      { id: ticket, prompt: submittedBrief, mode, status: "pending", summary: "", originalRequest },
+      { id: ticket, prompt: submittedBrief, mode:requestMode, status: "pending", summary: "", originalRequest },
     ]);
     try {
-      const result = await generate.mutateAsync({
+      let result = await generate.mutateAsync({
         formId: form.id,
         prompt: submittedBrief,
-        direction: mode !== "questions" ? direction?.id : undefined,
+        direction: requestMode !== "questions" ? direction?.id : undefined,
         ...(originalRequest && snapshot.clarification
           ? { clarificationContext: { request: originalRequest, question: snapshot.clarification } }
           : {}),
-        mode,
+        mode:requestMode,
         provider,
         baseDesign: snapshot.design,
         preferences: {
           language: language.trim() || undefined,
           tone: tone || undefined,
           audience: audience.trim() || undefined,
-          questionCount: count && mode !== "design" ? Math.min(40, Math.max(1, Math.trunc(Number(count)) || 1)) : undefined,
+          questionCount:target?snapshot.questions.length:count && mode !== "design" ? Math.min(40, Math.max(1, Math.trunc(Number(count)) || 1)) : undefined,
         },
         locks,
         currentProposal: snapshot,
       });
       if (ticket !== generation.current) return;
+      if(target){
+        const rewritten=result.questions.find(q=>q.key===target.key);
+        if(!rewritten||result.clarification||rewritten.label===target.label)throw new Error("No reliable rewrite came back for that question. The original is unchanged.");
+        result={...snapshot,questions:snapshot.questions.map(q=>q.key===target.key?{...q,label:rewritten.label}:q),summary:"Reworded one question. The other questions and rules are unchanged."};
+      }
       markRound(ticket, {
         status: result.clarification ? "clarification" : "review",
         summary: result.clarification || result.summary || "Your updated draft is ready to review.",
       });
-      setBrief((current) => (current.trim() === typedBrief ? "" : current));
-      setDirection(undefined);
+      if(!target){setBrief((current) => (current.trim() === typedBrief ? "" : current));
+      setDirection(undefined);}
       if (startingRevision !== revision.current) {
         staleRound.current = ticket;
         setStaleProposal(result);
@@ -462,7 +509,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
           markRound(proposalRound, { status: snapshot.clarification ? "discarded" : "kept" });
         setProposal(result);
         setProposalHistory({ past: [], future: [] });
-        if (mode !== "questions") setBase("custom");
+        if (requestMode !== "questions") setBase("custom");
         setDesignNotice("");
         setProposalRound(ticket);
         setSavedForm(null);
@@ -758,6 +805,28 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                     )}
                   </div>
                 )}
+                {!draft.clarification&&<>
+                  <details className="axe-ai-assist" ref={checksRef}>
+                    <summary>Quality check · {qualityReport.issues.length} {qualityReport.issues.length===1?"suggestion":"suggestions"}</summary>
+                    <p>About {Math.max(1,Math.ceil(qualityReport.stats.estimatedSeconds/60))} min · {qualityReport.stats.conditionalCount} conditional questions</p>
+                    {qualityReport.issues.some(i=>i.id.startsWith("contrast-"))&&
+                      <Button className="ai-secondary" type="button" disabled={comparing||busy||locks.colors||saveDraft.isPending} onClick={repairContrast}>{locks.colors?"Unlock colors to repair contrast":"Repair text contrast"}</Button>}
+                    {!qualityReport.issues.length&&<p>No issues found by the automatic checks.</p>}
+                    {qualityReport.issues.map((issue,index)=><div className="axe-ai-note" key={issue.id+index}>
+                      <strong>{issue.title}</strong><p>{issue.detail} {issue.suggestion}</p>
+                      {issue.fieldId&&<Button type="button" disabled={comparing} className="ai-text-button" onClick={()=>editPreviewQuestion(issue.fieldId!)}>Edit question</Button>}
+                      <Button className="ai-text-button" type="button" disabled={busy||comparing||saveDraft.isPending} onClick={()=>planFix(issue.fixPrompt??[issue.fieldLabel,issue.suggestion].filter(Boolean).join(" — "),issue.category==="accessibility")}>Add fix to instructions</Button>
+                    </div>)}
+                  </details>
+                  <details className="axe-ai-assist">
+                    <summary>Insert a conditional follow-up</summary>
+                    <p>Add a pair of linked questions to the draft. No AI request needed.</p>
+                    {FOLLOW_UPS.map(block=><Button type="button" key={block.name} disabled={draft.questions.length>38||busy||comparing||saveDraft.isPending} onClick={()=>addFollowUp(block)} className="axe-ai-block">
+                      <strong>{block.name}</strong><span>“{block.choices[block.trigger]}” → {block.follow}</span>
+                    </Button>)}
+                    {draft.questions.length>38&&<p>Free up two question slots to add a follow-up.</p>}
+                  </details>
+                </>}
                 {!rounds.length && (
                   <div className="ai-starters">
                     <strong>Start with an example</strong>
@@ -1008,6 +1077,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
                         onChange={(event) => changeQuestion(index, { label: event.target.value })}
                       />
                     </label>
+                    <Button type="button" className="ai-secondary" disabled={!configured||busy||outOfGenerations||comparing||!!draft.clarification||saveDraft.isPending} onClick={()=>void handleGenerate(question)}><Sparkles size={14}/>Rewrite just this question</Button>
                     <label className="studio-control">
                       <span>Answer type</span>
                       <select
@@ -1475,6 +1545,7 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
             </div>
           )}
           <AiPromptComposer
+            language={language}
             logo={draft.design.brand.logo}
             onLogoChange={(logo) => changeDesign("brand.logo", logo)}
             value={brief}
@@ -1583,14 +1654,14 @@ export function AiStudio({ form, design, savedDesigns, onDirtyChange, onBackToDe
               <option value="password">Password screen</option>
               <option value="closed">Closed screen</option>
             </select>
-            <span
+            <button type="button" onClick={openChecks} disabled={!!draft.clarification}
               className="r2-ai-quality-pill"
               data-grade={qualityReport.grade}
               title={`${qualityReport.issues.length} quality check note(s)`}
             >
               <ShieldCheck size={12} aria-hidden="true" />
               Quality {qualityReport.score} · Grade {qualityReport.grade}
-            </span>
+            </button>
             <div>
               <button
                 type="button"
