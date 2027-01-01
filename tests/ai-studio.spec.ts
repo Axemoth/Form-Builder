@@ -180,6 +180,15 @@ async function setup(page: Page, options: { configured?: boolean; direct?: boole
           ...result(),
           questions: [{ ...original, label: "AI refined question" }],
         });
+      if (input.prompt.includes("Add exactly one new, optional long_text")) {
+        return ok({
+          ...result("Unwanted replacement title"),
+          questions: [
+            { ...original, label: "Unexpected edit" },
+            { ...original, key: "new", label: "Which topic should we cover?", required: true },
+          ],
+        });
+      }
       const generated = result();
       if (input.direction === "botanical") generated.design.brand.motif = "botanical";
       generated.design.brand.logo = input.baseDesign.brand.logo;
@@ -236,7 +245,9 @@ test("generate, edit, apply, undo, redo and save the accepted proposal", async (
   await page.getByRole("button", { name: "Save as new draft" }).click();
   await expect.poll(() => f.saveInputs.length).toBe(2);
 });
-test("keyboard style selection and comparing proposals preserve the requested design", async ({ page }) => {
+test("keyboard style selection and comparing proposals preserve the requested design", async ({
+  page,
+}) => {
   const fixture = await setup(page);
   await describe(page);
   const botanical = page.getByRole("button", { name: "Botanical", exact: true });
@@ -250,11 +261,11 @@ test("keyboard style selection and comparing proposals preserve the requested de
   expect(fixture.generateInputs[0].direction).toBe("botanical");
   await expect(canvas.locator('[data-art="botanical"]')).toBeVisible();
   await compare.click();
-  await expect(canvas.getByRole("heading", {name: "Original form"})).toBeVisible();
-  await expect(page.getByRole("button", {name: "Save as new draft"})).toBeDisabled();
+  await expect(canvas.getByRole("heading", { name: "Original form" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save as new draft" })).toBeDisabled();
   await compare.click();
-  await expect(canvas.getByRole("heading", {name: "AI proposal"})).toBeVisible();
-  await page.getByRole("button", {name: "Save as new draft"}).click();
+  await expect(canvas.getByRole("heading", { name: "AI proposal" })).toBeVisible();
+  await page.getByRole("button", { name: "Save as new draft" }).click();
   await expect.poll(() => fixture.saveInputs.length).toBe(1);
   expect(fixture.saveInputs[0].proposal.design.brand.motif).toBe("botanical");
 });
@@ -981,43 +992,115 @@ test("Google sign-in continues on the local callback origin", async ({ page }) =
   );
 });
 
-test("AI Studio follow-up blocks work offline, undo and save real branching logic",async({page})=>{
- const f=await setup(page,{configured:false});
- await page.getByText("Insert a conditional follow-up").click();
- const rsvp=page.getByRole("button",{name:/Event RSVP.*Yes/});
- await rsvp.click();
- await expect(page.getByRole("tab",{name:/Questions \(3\)/})).toBeVisible();
- await page.getByRole("button",{name:"Undo draft change"}).click();
- await expect(page.getByRole("tab",{name:/Questions \(1\)/})).toBeVisible();
- await page.getByRole("button",{name:"Redo draft change"}).click();
- await page.getByRole("button",{name:"Save as new draft"}).click();
- await expect.poll(()=>f.saveInputs.length).toBe(1);
- const [,parent,child]=f.saveInputs[0].proposal.questions;
- expect(child.validation.logic).toEqual({fieldId:parent.key,value:parent.options[0].value});
- expect(child.validation.min).toBe(1);
- expect(f.generateInputs).toHaveLength(0);
+test("AI Studio follow-up blocks work offline, undo and save real branching logic", async ({
+  page,
+}) => {
+  const f = await setup(page, { configured: false });
+  await page.getByText("Insert a conditional follow-up").click();
+  const rsvp = page.getByRole("button", { name: /Event RSVP.*Yes/ });
+  await rsvp.click();
+  await expect(page.getByRole("tab", { name: /Questions \(3\)/ })).toBeVisible();
+  await page.getByRole("button", { name: "Undo draft change" }).click();
+  await expect(page.getByRole("tab", { name: /Questions \(1\)/ })).toBeVisible();
+  await page.getByRole("button", { name: "Redo draft change" }).click();
+  await page.getByRole("button", { name: "Save as new draft" }).click();
+  await expect.poll(() => f.saveInputs.length).toBe(1);
+  const [, parent, child] = f.saveInputs[0].proposal.questions;
+  expect(child.validation.logic).toEqual({ fieldId: parent.key, value: parent.options[0].value });
+  expect(child.validation.min).toBe(1);
+  expect(f.generateInputs).toHaveLength(0);
 });
-test("AI Studio targeted rewrite keeps draft title, logic and unsent instructions",async({page})=>{
- const f=await setup(page);
- await describe(page);
- await questions(page);
- await page.getByRole("button",{name:"Rewrite just this question"}).click();
- await expect(page.getByRole("button",{name:"Apply draft"})).toBeVisible();
- await expect(page.getByLabel("AI instructions")).toHaveValue("A fictional onboarding form");
- await expect(page.getByLabel("Form title")).toHaveValue("Original form");
- await expect(page.getByLabel("Question",{exact:true})).toHaveValue("Generated question");
- expect(f.generateInputs[0].mode).toBe("questions");
- await page.getByRole("button",{name:"Save as new draft"}).click();
- await expect.poll(()=>f.saveInputs.length).toBe(1);
- expect(f.saveInputs[0].proposal.questions[0]).toEqual({...original,label:"Generated question"});
+test("AI Studio targeted rewrite keeps draft title, logic and unsent instructions", async ({
+  page,
+}) => {
+  const f = await setup(page);
+  await describe(page);
+  await questions(page);
+  await page.getByRole("button", { name: "Rewrite just this question" }).click();
+  await expect(page.getByRole("button", { name: "Apply draft" })).toBeVisible();
+  await expect(page.getByLabel("AI instructions")).toHaveValue("A fictional onboarding form");
+  await expect(page.getByLabel("Form title")).toHaveValue("Original form");
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Generated question");
+  expect(f.generateInputs[0].mode).toBe("questions");
+  await page.getByRole("button", { name: "Save as new draft" }).click();
+  await expect.poll(() => f.saveInputs.length).toBe(1);
+  expect(f.saveInputs[0].proposal.questions[0]).toEqual({
+    ...original,
+    label: "Generated question",
+  });
 });
-test("AI Studio translates into the chosen language and turns checks into editable instructions",async({page})=>{
- await setup(page);
- await page.getByText("Audience, language & tone",{exact:true}).click();
- await page.getByLabel("Language",{exact:true}).fill("Gujarati");
- await page.getByRole("button",{name:"Translate form"}).click();
- await expect(page.getByLabel("AI instructions")).toHaveValue(/into Gujarati/);
- await page.getByRole("button",{name:/Quality .*Grade/}).click();
- await page.getByRole("button",{name:"Add fix to instructions"}).first().click();
- await expect(page.getByLabel("AI instructions")).toHaveValue(/into Gujarati[\s\S]*Keep unrelated questions/);
+test("AI Studio translates into the chosen language and turns checks into editable instructions", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByText("Audience, language & tone", { exact: true }).click();
+  await page.getByLabel("Language", { exact: true }).fill("Gujarati");
+  await page.getByRole("button", { name: "Translate form" }).click();
+  await expect(page.getByLabel("AI instructions")).toHaveValue(/into Gujarati/);
+  await page.getByRole("button", { name: /Quality .*Grade/ }).click();
+  await page.getByRole("button", { name: "Add fix to instructions" }).first().click();
+  await expect(page.getByLabel("AI instructions")).toHaveValue(
+    /into Gujarati[\s\S]*Keep unrelated questions/,
+  );
+});
+
+test("answer-specific AI follow-ups replay the selected answer and save only the intended change", async ({
+  page,
+}) => {
+  const f = await setup(page);
+  await questions(page);
+  await page.getByRole("combobox", { name: "Answer type", exact: true }).selectOption("checkbox");
+  await page.getByRole("combobox", { name: "With this answer" }).selectOption({ label: "Checked" });
+  await page.getByRole("button", { name: "Suggest with AI" }).click();
+  await expect(page.getByRole("button", { name: "Apply draft" })).toBeVisible();
+  const preview = page.locator(".ai-preview-device");
+  await expect(preview.getByText("Which topic should we cover?")).toHaveCount(0);
+  await page.getByRole("button", { name: "Replay path" }).click();
+  await expect(preview.getByRole("checkbox")).toBeChecked();
+  await expect(preview.getByText("Which topic should we cover?", { exact: true })).toBeVisible();
+  await expect(preview.getByText("Path target")).toBeVisible();
+  await page.getByRole("button", { name: "Clear sample answers" }).click();
+  await expect(preview.getByText("Which topic should we cover?")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save as new draft" }).click();
+  await expect.poll(() => f.saveInputs.length).toBe(1);
+  const saved = f.saveInputs[0].proposal;
+  expect(saved.title).toBe("Original form");
+  expect(saved.questions[0].label).toBe("Original question");
+  expect(saved.questions[1]).toMatchObject({
+    type: "long_text",
+    required: false,
+    validation: { logic: { fieldId, value: true } },
+  });
+  expect(f.generateInputs[0].preferences.questionCount).toBe(2);
+});
+test("selective review can revert a title without dropping the AI question", async ({ page }) => {
+  const f = await setup(page);
+  await generate(page);
+  await page.getByRole("button", { name: "Review individual edits" }).click();
+  await page.getByRole("button", { name: "Revert title", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Revert title", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo draft change" }).click();
+  await expect(page.getByRole("button", { name: "Revert title", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Redo draft change" }).click();
+  await page.getByRole("button", { name: "Apply draft" }).click();
+  await page.getByRole("button", { name: "Save as new draft" }).click();
+  await expect.poll(() => f.saveInputs.length).toBe(1);
+  expect(f.saveInputs[0].proposal.title).toBe("Original form");
+  expect(f.saveInputs[0].proposal.questions[0].label).toBe("Generated question");
+});
+test("manual follow-ups work without a provider in step mode on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const f = await setup(page, { configured: false });
+  await questions(page);
+  await page.getByRole("combobox", { name: "Answer type", exact: true }).selectOption("rating");
+  await page.getByRole("combobox", { name: "With this answer" }).selectOption({ label: "2 / 5" });
+  await expect(page.getByRole("button", { name: "Suggest with AI" })).toBeDisabled();
+  await page.getByRole("button", { name: "Add manually" }).click();
+  await page.getByRole("tab", { name: "Design", exact: true }).click();
+  await page.getByLabel("Respondent flow").selectOption("step");
+  await page.getByRole("button", { name: /Test paths/ }).click();
+  await page.getByRole("button", { name: "Replay path" }).click();
+  await expect(page.locator(".ai-preview-device").getByText("Path target")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(f.generateInputs).toHaveLength(0);
 });

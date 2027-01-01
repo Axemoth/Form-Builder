@@ -1499,3 +1499,8 @@
 .axe-ai-block:not(:disabled):hover strong{text-decoration:underline}
 .axe-ai-block:disabled{opacity:.55}
 .ai-studio button.r2-ai-quality-pill{cursor:pointer}
+
+.axe-branch-links {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:6px 14px;font-size:12px;background:var(--ui-tint);color:var(--ui-ink)}
+.axe-branch-links:empty{display:none}
+.axe-branch-links button{color:var(--ui-link);font-size:12px;min-height:28px}
+.axe-branch-links button:hover{text-decoration:underline}

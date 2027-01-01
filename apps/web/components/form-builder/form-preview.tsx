@@ -69,6 +69,7 @@ export interface FormPreviewProps {
   onAddFieldBelow?: (id: string) => void;
   interactiveControls?: boolean;
   highlightedFieldIds?: string[];
+  replay?: { target: string; answers: Record<string, unknown> };
 }
 
 function getLogicRule(validations: unknown): { fieldId: string; value: unknown } | null {
@@ -87,7 +88,9 @@ function formatSandboxValue(field: FormFieldPreview, value: unknown): string {
   if (Array.isArray(value)) {
     if (!value.length) return "—";
     return value
-      .map((item) => field.options?.find((opt) => opt.value === String(item))?.label ?? String(item))
+      .map(
+        (item) => field.options?.find((opt) => opt.value === String(item))?.label ?? String(item),
+      )
       .join(", ");
   }
   if (field.type === "single_select") {
@@ -132,6 +135,7 @@ export function FormPreview({
   onAddFieldBelow,
   interactiveControls = false,
   highlightedFieldIds,
+  replay,
 }: FormPreviewProps) {
   const isStark = themeName === "stark";
   const isBatman = themeName === "batman";
@@ -143,8 +147,8 @@ export function FormPreview({
   const fieldById = new Map(sortedFields.map((field) => [field.id, field]));
   const highlightedSet = new Set(highlightedFieldIds ?? []);
 
-  const [mockValues, setMockValues] = useState<Record<string, any>>({});
-  const [activeField, setActiveField] = useState<string>();
+  const [mockValues, setMockValues] = useState<Record<string, any>>(() => ({ ...replay?.answers }));
+  const [activeField, setActiveField] = useState<string | undefined>(replay?.target);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [sandboxPassed, setSandboxPassed] = useState(false);
 
@@ -160,11 +164,12 @@ export function FormPreview({
   const displayedFields = isMultiPage ? visibleFields.slice(step, step + 1) : visibleFields;
   const isLastStep = !isMultiPage || step >= visibleFields.length - 1;
   const copy = themeConfig?.copy ?? DEFAULT_FORM_COPY;
-  const configuredSubmitLabel = themeName === "custom"
-    ? copy.submit !== DEFAULT_FORM_COPY.submit
-      ? copy.submit
-      : submitButtonText || copy.submit
-    : submitButtonText || "Send Your Response";
+  const configuredSubmitLabel =
+    themeName === "custom"
+      ? copy.submit !== DEFAULT_FORM_COPY.submit
+        ? copy.submit
+        : submitButtonText || copy.submit
+      : submitButtonText || "Send Your Response";
 
   const answeredCount = visibleFields.filter(({ id, type }) => {
     const answer = mockValues[id];
@@ -182,12 +187,12 @@ export function FormPreview({
 
   const hasQuickActions = Boolean(
     interactiveControls ||
-      onEditField ||
-      onMoveField ||
-      onDuplicateField ||
-      onDeleteField ||
-      onToggleRequired ||
-      onAddFieldBelow,
+    onEditField ||
+    onMoveField ||
+    onDuplicateField ||
+    onDeleteField ||
+    onToggleRequired ||
+    onAddFieldBelow,
   );
 
   const setFieldValue = (key: string, next: unknown) => {
@@ -322,7 +327,11 @@ export function FormPreview({
                     : `Make ${field.label || "question"} required`
                 }
                 aria-pressed={field.required}
-                title={field.required ? "Required (click to make optional)" : "Optional (click to require)"}
+                title={
+                  field.required
+                    ? "Required (click to make optional)"
+                    : "Optional (click to require)"
+                }
                 onClick={() => onToggleRequired(field.id)}
               >
                 <Asterisk size={13} aria-hidden="true" />
@@ -373,16 +382,15 @@ export function FormPreview({
     return (
       <div className="r2-preview-field-meta">
         {logic && (
-          <span
-            className="r2-conditional-badge"
-            title={describeCondition(field, fieldById)}
-          >
+          <span className="r2-conditional-badge" title={describeCondition(field, fieldById)}>
             <GitBranch size={11} aria-hidden="true" />
             Conditional
           </span>
         )}
         {isHighlighted && (
-          <span className="r2-highlight-badge">Highlighted in graph</span>
+          <span className="r2-highlight-badge">
+            {replay?.target === field.id ? "Path target" : "Highlighted in graph"}
+          </span>
         )}
       </div>
     );
@@ -484,7 +492,7 @@ export function FormPreview({
     return (
       <ProfessionalFormFrame
         themeName={themeName}
-        hasRequired={visibleFields.some(field => field.required)}
+        hasRequired={visibleFields.some((field) => field.required)}
         themeConfig={themeConfig}
         title={title}
         description={description}
@@ -500,11 +508,7 @@ export function FormPreview({
                     {copy.answerProgress} · {answeredCount}/{visibleFields.length}
                   </span>
                   {(hasAnyValue || errorCount > 0 || sandboxPassed) && (
-                    <button
-                      type="button"
-                      className="r2-preview-reset-btn"
-                      onClick={resetSandbox}
-                    >
+                    <button type="button" className="r2-preview-reset-btn" onClick={resetSandbox}>
                       <RotateCcw size={11} aria-hidden="true" />
                       Reset answers
                     </button>
@@ -536,8 +540,8 @@ export function FormPreview({
                 <div className="r2-sandbox-error-banner" role="alert">
                   <AlertCircle size={15} aria-hidden="true" />
                   <span>
-                    {errorCount} validation issue{errorCount === 1 ? "" : "s"} found. Fix highlighted
-                    field{errorCount === 1 ? "" : "s"} and try Test submit again.
+                    {errorCount} validation issue{errorCount === 1 ? "" : "s"} found. Fix
+                    highlighted field{errorCount === 1 ? "" : "s"} and try Test submit again.
                   </span>
                 </div>
               )}
@@ -567,9 +571,13 @@ export function FormPreview({
                   >
                     {renderQuickActions(field, sortedIndex)}
                     {renderBadges(field)}
-                    {["single_select", "multi_select", "checkbox", "rating"].includes(field.type) ? (
+                    {["single_select", "multi_select", "checkbox", "rating"].includes(
+                      field.type,
+                    ) ? (
                       <ProfessionalChoice
-                        type={field.type as "single_select" | "multi_select" | "checkbox" | "rating"}
+                        type={
+                          field.type as "single_select" | "multi_select" | "checkbox" | "rating"
+                        }
                         label={field.label}
                         required={field.required}
                         error={error}

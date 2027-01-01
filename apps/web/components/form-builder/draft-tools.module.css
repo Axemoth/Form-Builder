@@ -1,0 +1,98 @@
+.card {
+  border-radius: 10px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  padding: 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  color: var(--ui-ink);
+  min-width: 0;
+}
+.card h3,
+.row,
+.card button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card h3,
+.card summary {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.card summary {
+  cursor: pointer;
+}
+.row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.row strong {
+  flex: 1 1 100px;
+}
+.card label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  font-weight: 550;
+  font-size: 12px;
+  margin: 12px 0;
+}
+.card select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  padding: 9px;
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+.card button {
+  white-space: normal;
+  justify-content: center;
+  font-size: 12px;
+  min-height: 30px;
+}
+.card button:disabled {
+  opacity: 0.55;
+}
+.card p,
+.card small,
+.card ol {
+  display: block;
+  color: var(--ui-muted);
+  font-size: 12px;
+  margin-top: 7px;
+}
+.card ol {
+  list-style: decimal;
+  padding-left: 16px;
+  margin-bottom: 6px;
+}
+.card p[role="alert"] {
+  color: var(--ui-danger);
+}
+.card .after {
+  background: var(--ui-tint);
+  color: var(--ui-ink);
+  padding: 8px;
+  border-radius: 6px;
+}
+.entry,
+.paths {
+  border-top: 1px solid var(--ui-border);
+  padding-top: 10px;
+  margin-top: 12px;
+}
+.entry b {
+  font-size: 11px;
+  font-weight: 650;
+  margin-right: 4px;
+}
+.entry p {
+  max-height: 120px;
+  overflow-y: auto;
+}
